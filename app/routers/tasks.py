@@ -89,6 +89,14 @@ def _normalize_filter_values(values: Optional[list[str]]) -> list[str]:
     return list(dict.fromkeys(normalized))
 
 
+def _append_task_text(current: Optional[str], addition: Optional[str]) -> Optional[str]:
+    if not addition:
+        return current
+    if not current:
+        return addition
+    return f"{current}\n\n{addition}"
+
+
 @global_router.get("/me", response_model=CurrentUserOut)
 async def get_current_user(request: Request, db: AsyncSession = Depends(get_db)):
     """Возвращает email авторизованного или настроенного локального исполнителя."""
@@ -1163,6 +1171,8 @@ async def _apply_task_update(
         task.priority = update_data["priority"]
     if "description" in update_data:
         task.description = update_data["description"]
+    if "description_append" in update_data:
+        task.description = _append_task_text(task.description, update_data["description_append"])
     if "start_date" in update_data:
         task.start_date = update_data["start_date"]
     if "due_date" in update_data:
@@ -1176,6 +1186,8 @@ async def _apply_task_update(
         task.list_name = update_data["list_name"]
     if "result" in update_data:
         task.result = update_data["result"]
+    if "result_append" in update_data:
+        task.result = _append_task_text(task.result, update_data["result_append"])
     if "estimated_minutes" in update_data:
         task.estimated_minutes = update_data["estimated_minutes"]
     if "work_seconds" in update_data:
@@ -1259,8 +1271,8 @@ async def update_task(
     broadcast({"type": "task_changed", "project_id": project_id, "task_id": task.id, "status_id": task.status_id})
     new_result = None
     update_data = data.model_dump(exclude_unset=True)
-    if "result" in update_data:
-        new_result = update_data["result"]
+    if "result" in update_data or "result_append" in update_data:
+        new_result = task.result
     if new_result and not old_result:
         broadcast({"type": "task_completed", "project_id": project_id, "task_id": task.id, "message": f"Задача №{task.id} выполнена"})
     return task

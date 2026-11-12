@@ -371,6 +371,7 @@ class TaskUpdate(BaseModel):
     status_id: Optional[int] = None
     title: Optional[str] = None
     description: Optional[str] = None
+    description_append: Optional[str] = None
     priority: Optional[str] = None
     is_closed: Optional[bool] = None
     start_date: Optional[datetime] = None
@@ -380,10 +381,19 @@ class TaskUpdate(BaseModel):
     tags: Optional[str] = None
     list_name: Optional[str] = None
     result: Optional[str] = None
+    result_append: Optional[str] = None
     estimated_minutes: Optional[int] = Field(default=None, ge=0)
     work_seconds: Optional[int] = Field(default=None, ge=0)
     testing_seconds: Optional[int] = Field(default=None, ge=0)
     actual_seconds: Optional[int] = Field(default=None, ge=0)
+
+    @model_validator(mode="after")
+    def validate_text_update_modes(self):
+        if self.description is not None and self.description_append is not None:
+            raise ValueError("Поля description и description_append нельзя передавать одновременно")
+        if self.result is not None and self.result_append is not None:
+            raise ValueError("Поля result и result_append нельзя передавать одновременно")
+        return self
 
 
 class TaskReorderRequest(BaseModel):

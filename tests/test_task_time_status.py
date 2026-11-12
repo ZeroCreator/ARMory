@@ -200,6 +200,42 @@ async def test_manual_timer_accumulates_selected_phase_and_blocks_status_until_p
 
 
 @pytest.mark.asyncio
+async def test_task_text_append_preserves_history_and_replacement_mode(time_api):
+    client, _, _ = time_api
+
+    initial = await client.patch(
+        "/api/projects/1/tasks/1",
+        json={"description": "<old-description>", "result": "<old-result>"},
+    )
+    assert initial.status_code == 200
+
+    appended = await client.patch(
+        "/api/projects/1/tasks/1",
+        json={
+            "description_append": "<new-input>",
+            "result_append": "<new-result>",
+        },
+    )
+    assert appended.status_code == 200
+    assert appended.json()["description"] == "<old-description>\n\n<new-input>"
+    assert appended.json()["result"] == "<old-result>\n\n<new-result>"
+
+    replaced = await client.patch(
+        "/api/projects/1/tasks/1",
+        json={"description": "<replacement>", "result": "<replacement-result>"},
+    )
+    assert replaced.status_code == 200
+    assert replaced.json()["description"] == "<replacement>"
+    assert replaced.json()["result"] == "<replacement-result>"
+
+    invalid = await client.patch(
+        "/api/projects/1/tasks/1",
+        json={"description": "<replacement>", "description_append": "<new-input>"},
+    )
+    assert invalid.status_code == 422
+
+
+@pytest.mark.asyncio
 async def test_time_tracking_status_can_be_changed_manually_without_changing_kanban_status(time_api):
     client, sessions, events = time_api
     paused = await client.patch(

@@ -311,6 +311,46 @@ def test_update_task_status_does_not_start_time_phase(monkeypatch):
     ]
 
 
+def test_update_task_forwards_append_fields(monkeypatch):
+    requests = []
+    updated = {
+        "id": 3,
+        "project_id": 1,
+        "status_id": 1,
+        "description": "<old-description>\n\n<new-input>",
+        "result": "<old-result>\n\n<new-result>",
+        "attachments": [],
+    }
+
+    def api_request(method, path, json_body=None):
+        requests.append((method, path, json_body))
+        if method == "GET":
+            return {"id": 3, "project_id": 1, "attachments": []}
+        return updated
+
+    monkeypatch.setattr(mcp_logic, "_api_request", api_request)
+    monkeypatch.setattr(mcp_logic, "_task_link", lambda project_id, task_id: "<task-link>")
+    server = FastMCP("<test-server>")
+    mcp_logic.register_tools(server)
+    tool = server._tool_manager.get_tool("update_task")
+
+    result = asyncio.run(tool.fn(
+        task_id=3,
+        description_append="<new-input>",
+        result_append="<new-result>",
+    ))
+
+    assert result["description"] == "<old-description>\n\n<new-input>"
+    assert requests == [
+        ("GET", "/api/tasks/3", None),
+        (
+            "PATCH",
+            "/api/projects/1/tasks/3",
+            {"description_append": "<new-input>", "result_append": "<new-result>"},
+        ),
+    ]
+
+
 @pytest.mark.parametrize(
     ("method", "path", "allowed"),
     [

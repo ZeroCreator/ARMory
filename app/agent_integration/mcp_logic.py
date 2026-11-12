@@ -563,6 +563,7 @@ def register_tools(server: FastMCP) -> None:
         status_id: int | None = None,
         title: str | None = None,
         description: str | None = None,
+        description_append: str | None = None,
         priority: Literal["low", "medium", "high"] | None = None,
         is_closed: bool | None = None,
         tags: str | None = None,
@@ -571,9 +572,10 @@ def register_tools(server: FastMCP) -> None:
         estimated_minutes: int | None = None,
         assignee_names: list[str] | None = None,
         result: str | None = None,
+        result_append: str | None = None,
         input_paths: list[str] | None = None,
     ) -> dict[str, Any]:
-        """Изменяет поля и исполнителей, загружает input_paths во вложения."""
+        """Изменяет поля и исполнителей, дописывает текст и загружает input_paths во вложения."""
         task: dict[str, Any] | None = None
         if project_id is None or status_name is not None or status_id is not None:
             task = _api_request("GET", f"/api/tasks/{task_id}")
@@ -588,6 +590,7 @@ def register_tools(server: FastMCP) -> None:
             "status_id": status_id,
             "title": title,
             "description": description,
+            "description_append": description_append,
             "priority": priority,
             "is_closed": is_closed,
             "tags": tags,
@@ -595,6 +598,7 @@ def register_tools(server: FastMCP) -> None:
             "due_date": due_date,
             "estimated_minutes": estimated_minutes,
             "result": result,
+            "result_append": result_append,
         }.items():
             if value is not None:
                 payload[key] = value
