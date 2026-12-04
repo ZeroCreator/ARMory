@@ -13,12 +13,12 @@ from typing import Any, Dict
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
-from sqlalchemy import delete, func, insert, select, text
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.background import BackgroundTask
 
 from app.config import get_settings
-from app.database import AsyncSessionLocal
+from app.database import AsyncSessionLocal, Base, engine
 from app.models import (
     CalendarEvent,
     Document,
@@ -358,94 +358,106 @@ def _download_uploads(yandex: YandexDiskStorage, remote_uploads: str, uploads_ds
 
 # ── хелперы восстановления ──────────────────────────────────────────────────
 
-def _read_sqlite_dump(db_path: Path) -> Dict[str, Any]:
-    """Читает sqlite файл и возвращает dump всех таблиц."""
-    conn = sqlite3.connect(str(db_path))
-    conn.row_factory = sqlite3.Row
-    cur = conn.cursor()
-
-    tables = [
-        "projects",
-        "sections",
-        "documents",
-        "document_items",
-        "sidebar_blocks",
-        "sidebar_links",
-        "calendar_events",
-        "task_statuses",
-        "tasks",
-    ]
-
-    dump = {"version": 1}
-    for table in tables:
-        cur.execute(f"SELECT * FROM {table}")
-        rows = cur.fetchall()
-        dump[table] = [dict(row) for row in rows]
-
-    conn.close()
-    return dump
+_RESTORE_STATS_TABLES = (
+    "projects",
+    "sections",
+    "documents",
+    "document_items",
+    "sidebar_blocks",
+    "sidebar_links",
+    "calendar_events",
+    "task_statuses",
+    "tasks",
+)
 
 
-async def _restore_dump(dump: dict, session: AsyncSession) -> dict:
-    """Очищает БД и вставляет данные из dump."""
-    await session.execute(delete(CalendarEvent))
-    await session.execute(delete(SidebarLink))
-    await session.execute(delete(SidebarBlock))
-    await session.execute(delete(DocumentItem))
-    await session.execute(delete(Document))
-    await session.execute(delete(Section))
-    await session.execute(delete(Task))
-    await session.execute(delete(TaskStatus))
-    await session.execute(delete(Project))
-    await session.commit()
+def _inspect_sqlite_database(db_path: Path) -> dict[str, int]:
+    """Проверяет целостность базы и возвращает счётчики основных данных."""
+    if not db_path.is_file():
+        raise RuntimeError("В резервной копии отсутствует файл базы armory.db")
 
-    tables_order = [
-        (Project, "projects"),
-        (TaskStatus, "task_statuses"),
-        (Task, "tasks"),
-        (Section, "sections"),
-        (Document, "documents"),
-        (DocumentItem, "document_items"),
-        (SidebarBlock, "sidebar_blocks"),
-        (SidebarLink, "sidebar_links"),
-        (CalendarEvent, "calendar_events"),
-    ]
-
-    stats = {}
-    for model, key in tables_order:
-        rows = dump.get(key, [])
-        if rows:
-            # datetime поля приходят строками из sqlite
-            prepared = []
-            for row in rows:
-                out = {}
-                for col in model.__table__.columns:
-                    val = row.get(col.name)
-                    if val is None:
-                        out[col.name] = None
-                    elif col.name in ("created_at", "updated_at", "start_date", "end_date", "due_date") and isinstance(val, str):
-                        out[col.name] = datetime.fromisoformat(val)
-                    elif col.name == "item_type" and isinstance(val, str):
-                        out[col.name] = val
-                    else:
-                        out[col.name] = val
-                prepared.append(out)
-            await session.execute(insert(model), prepared)
-        stats[f"{key}_restored"] = len(rows)
-
-    await session.commit()
-
-    for model, key in tables_order:
-        seq_name = model.__tablename__
-        try:
-            await session.execute(
-                text(
-                    f"UPDATE sqlite_sequence SET seq=(SELECT COALESCE(MAX(id),0) FROM {seq_name}) WHERE name='{seq_name}'"
+    try:
+        database_uri = db_path.resolve().as_uri() + "?mode=ro"
+        with sqlite3.connect(database_uri, uri=True) as connection:
+            tables = {
+                row[0]
+                for row in connection.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table'"
                 )
-            )
-        except Exception:
-            pass
-    await session.commit()
+            }
+            missing_tables = sorted(set(Base.metadata.tables) - tables)
+            if missing_tables:
+                raise RuntimeError(
+                    "В резервной копии отсутствуют таблицы ARMory: "
+                    + ", ".join(missing_tables)
+                )
+
+            integrity = connection.execute("PRAGMA integrity_check").fetchone()
+            if not integrity or integrity[0] != "ok":
+                raise RuntimeError("Файл базы в резервной копии повреждён")
+
+            return {
+                f"{table}_restored": int(
+                    connection.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0]
+                )
+                for table in _RESTORE_STATS_TABLES
+            }
+    except sqlite3.Error as exc:
+        raise RuntimeError("Не удалось прочитать базу данных из резервной копии") from exc
+
+
+async def _replace_sqlite_database(source_path: Path, database_path: Path) -> dict[str, int]:
+    """Атомарно заменяет рабочую SQLite-базу проверенным снимком."""
+    database_path.parent.mkdir(parents=True, exist_ok=True)
+    staged_path = database_path.with_name(
+        f".{database_path.name}.restore-{uuid.uuid4().hex}"
+    )
+    try:
+        await asyncio.to_thread(shutil.copy2, source_path, staged_path)
+        stats = await asyncio.to_thread(_inspect_sqlite_database, staged_path)
+        await engine.dispose()
+        os.replace(staged_path, database_path)
+        return stats
+    finally:
+        staged_path.unlink(missing_ok=True)
+
+
+async def _install_archive_snapshot(
+    source_db: Path,
+    staged_uploads: Path,
+    database_path: Path,
+    uploads_path: Path,
+) -> dict[str, int]:
+    """Заменяет базу и вложения проверенным содержимым архива."""
+    database_path.parent.mkdir(parents=True, exist_ok=True)
+    uploads_path.parent.mkdir(parents=True, exist_ok=True)
+    previous_uploads = uploads_path.with_name(
+        f".{uploads_path.name}.previous-{uuid.uuid4().hex}"
+    )
+    had_previous_uploads = False
+    installed_uploads = False
+    restore_complete = False
+
+    try:
+        stats = await asyncio.to_thread(_inspect_sqlite_database, source_db)
+        await engine.dispose()
+
+        if uploads_path.exists():
+            os.replace(uploads_path, previous_uploads)
+            had_previous_uploads = True
+        os.replace(staged_uploads, uploads_path)
+        installed_uploads = True
+        os.replace(source_db, database_path)
+        restore_complete = True
+    except Exception:
+        if installed_uploads and uploads_path.is_dir():
+            shutil.rmtree(uploads_path, ignore_errors=True)
+        if had_previous_uploads and previous_uploads.exists():
+            os.replace(previous_uploads, uploads_path)
+        raise
+    finally:
+        if restore_complete and had_previous_uploads and previous_uploads.is_dir():
+            shutil.rmtree(previous_uploads, ignore_errors=True)
 
     return stats
 
@@ -950,12 +962,8 @@ async def sync_import():
         if not db_downloaded:
             raise HTTPException(status_code=502, detail="Не удалось скачать armory.db с Яндекс.Диска. Возможно, синхронизация ещё не выполнялась.")
 
-        # Читаем sqlite dump
-        dump = await asyncio.to_thread(_read_sqlite_dump, local_db)
-
-        # Восстанавливаем БД
-        async with AsyncSessionLocal() as session:
-            db_stats = await _restore_dump(dump, session)
+        # Проверяем снимок и атомарно заменяем рабочую базу целиком.
+        db_stats = await _replace_sqlite_database(local_db, db_path)
 
         # Скачиваем uploads
         uploads_dst = Path(settings.local_storage_path).resolve()
@@ -974,6 +982,11 @@ async def sync_import():
                 "last_sync": _format_dt(last_sync_at),
             },
         }
+    except RuntimeError as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=f"База на Яндекс.Диске повреждена или не поддерживается: {exc}",
+        ) from exc
     except YandexDiskError as exc:
         raise _yandex_http_error(exc) from exc
     finally:
@@ -1194,7 +1207,14 @@ async def restore_archive(payload: dict | None = None):
         temp_dir = Path(os.environ.get("TMPDIR", "/tmp")) / f"armory_restore_{uuid.uuid4().hex}"
         temp_dir.mkdir(parents=True, exist_ok=True)
 
+    restore_id = uuid.uuid4().hex
+    staged_db = db_path.with_name(f".{db_path.name}.restore-{restore_id}")
+    staged_uploads = uploads_dst.with_name(f".{uploads_dst.name}.restore-{restore_id}")
+
     try:
+        staged_db.parent.mkdir(parents=True, exist_ok=True)
+        staged_uploads.parent.mkdir(parents=True, exist_ok=True)
+        staged_uploads.mkdir(parents=True, exist_ok=True)
         if source == "local":
             local_archive = _local_archive_path(name)
             if not local_archive.is_file():
@@ -1212,21 +1232,19 @@ async def restore_archive(payload: dict | None = None):
             if not downloaded:
                 raise HTTPException(status_code=502, detail="Не удалось скачать архив с Яндекс.Диска")
 
-        # Очищаем uploads перед распаковкой
-        if uploads_dst.exists():
-            for child in uploads_dst.iterdir():
-                if child.is_dir():
-                    shutil.rmtree(child)
-                elif child.is_file():
-                    child.unlink()
-
-        # Распаковываем
-        await asyncio.to_thread(_extract_tarball, local_archive, db_path, uploads_dst)
-
-        # Восстанавливаем БД из распакованного файла
-        dump = await asyncio.to_thread(_read_sqlite_dump, db_path)
-        async with AsyncSessionLocal() as session:
-            db_stats = await _restore_dump(dump, session)
+        # Сначала распаковываем и проверяем архив во временные пути.
+        await asyncio.to_thread(
+            _extract_tarball,
+            local_archive,
+            staged_db,
+            staged_uploads,
+        )
+        db_stats = await _install_archive_snapshot(
+            staged_db,
+            staged_uploads,
+            db_path,
+            uploads_dst,
+        )
 
         return {
             "success": True,
@@ -1235,9 +1253,15 @@ async def restore_archive(payload: dict | None = None):
                 "auto_backup": str(auto_backup),
             },
         }
+    except RuntimeError as exc:
+        status_code = 502 if source == "yandex" else 422
+        raise HTTPException(status_code=status_code, detail=str(exc)) from exc
     finally:
         if temp_dir:
             shutil.rmtree(temp_dir, ignore_errors=True)
+        staged_db.unlink(missing_ok=True)
+        if staged_uploads.exists():
+            shutil.rmtree(staged_uploads, ignore_errors=True)
 
 
 @router.post("/delete")

@@ -1,6 +1,7 @@
 import os
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 import requests
 
@@ -199,7 +200,25 @@ class YandexDiskStorage:
                         timeout=(self.request_timeout, 600),
                     )
         except requests.RequestException as exc:
-            raise YandexDiskError("Не удалось загрузить файл на Яндекс.Диск") from exc
+            upload_host = urlparse(upload_url).hostname or "неизвестный узел"
+            if isinstance(exc, requests.exceptions.SSLError):
+                reason = "ошибка TLS-соединения"
+            elif isinstance(exc, requests.exceptions.ProxyError):
+                reason = "ошибка прокси-соединения"
+            elif isinstance(exc, requests.exceptions.ConnectTimeout):
+                reason = "истекло время подключения"
+            elif isinstance(exc, requests.exceptions.ReadTimeout):
+                reason = "истекло время передачи данных"
+            elif isinstance(exc, requests.exceptions.ConnectionError):
+                reason = "соединение прервано или недоступно"
+            else:
+                reason = "сбой сетевого запроса"
+
+            detail = f"{reason} ({type(exc).__name__}), узел {upload_host}"
+            self._log(f"[YANDEX] Не удалось передать файл: {detail}")
+            raise YandexDiskError(
+                f"Не удалось загрузить файл на Яндекс.Диск: {detail}"
+            ) from exc
 
         if upload_response.status_code not in (200, 201, 202):
             raise YandexDiskError(self._error_message(upload_response))
