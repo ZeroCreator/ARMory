@@ -1,5 +1,6 @@
 services:
   app:
+    ports: !reset []
     environment:
       AUTH_REQUIRED: "true"
       AUTH_MODE: "proxy"

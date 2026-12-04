@@ -11,6 +11,8 @@ services:
     cpus: "${ARMORY_APP_CPU_LIMIT:-2.0}"
     expose:
       - "${PORT:-8088}"
+    ports:
+      - "127.0.0.1:${ARMORY_HOST_PORT:-5005}:${PORT:-8088}"
     volumes:
       - ./data:/app/data
       - ./armory.db:/app/armory.db
