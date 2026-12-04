@@ -47,6 +47,7 @@ from app.routers import mcp as mcp_router
 from app.telegram import check_and_send_calendar_reminders
 
 settings = get_settings()
+local_storage_directory = Path(settings.local_storage_path).resolve()
 logger = logging.getLogger(__name__)
 
 
@@ -170,7 +171,7 @@ async def lifespan(app: FastAPI):
         await conn.run_sync(Base.metadata.create_all)
 
         # Создаём data-директории, если их нет
-        Path(settings.local_storage_path).expanduser().mkdir(parents=True, exist_ok=True)
+        local_storage_directory.mkdir(parents=True, exist_ok=True)
         Path(settings.alexandrite_vault_path).expanduser().mkdir(parents=True, exist_ok=True)
         Path("data/backups").mkdir(parents=True, exist_ok=True)
 
@@ -209,7 +210,11 @@ app.add_middleware(RequireAuthMiddleware, settings=settings)
 
 # Статика и шаблоны
 app.mount("/static", StaticFiles(directory="app/static"), name="static")
-app.mount("/uploads", StaticFiles(directory=settings.local_storage_path), name="uploads")
+app.mount(
+    "/uploads",
+    StaticFiles(directory=local_storage_directory, check_dir=False),
+    name="uploads",
+)
 templates = Jinja2Templates(directory="app/templates")
 templates.env.globals["enabled_extensions"] = enabled_extensions
 templates.env.globals["personal_notes_enabled"] = settings.personal_notes_enabled
