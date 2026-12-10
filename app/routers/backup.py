@@ -982,13 +982,13 @@ async def sync_import():
                 "last_sync": _format_dt(last_sync_at),
             },
         }
+    except YandexDiskError as exc:
+        raise _yandex_http_error(exc) from exc
     except RuntimeError as exc:
         raise HTTPException(
             status_code=502,
             detail=f"База на Яндекс.Диске повреждена или не поддерживается: {exc}",
         ) from exc
-    except YandexDiskError as exc:
-        raise _yandex_http_error(exc) from exc
     finally:
         shutil.rmtree(temp_dir, ignore_errors=True)
 

@@ -1,7 +1,19 @@
 const API_BASE = '/api';
 
+class ApiNetworkError extends Error {
+    constructor(cause) {
+        super(cause?.message || String(cause));
+        this.name = 'ApiNetworkError';
+    }
+}
+
 async function api(url, options = {}) {
-    const res = await fetch(url, options);
+    let res;
+    try {
+        res = await fetch(url, options);
+    } catch (error) {
+        throw new ApiNetworkError(error);
+    }
     if (!res.ok) {
         const err = await res.json().catch(() => ({}));
         throw new Error(err.detail || `HTTP ${res.status}`);
@@ -3669,9 +3681,11 @@ function pollBackupJobStatus(jobId, kind) {
     const isArchive = kind === 'archive';
     const setProgress = isArchive ? setBackupArchiveProgress : setBackupProgress;
     const labelBase = isArchive ? 'Создание бэкапа' : 'Синхронизация';
+    let retryDelay = 1000;
     const poll = async () => {
         try {
             const data = await api(`${API_BASE}/backup/job/${jobId}`);
+            retryDelay = 1000;
             if (data.status === 'starting' || data.status === 'packing') {
                 setProgress(true, 0, data.status === 'packing' ? 'Упаковка файлов...' : 'Подготовка...');
                 setBackupStatus(`${labelBase}: подготовка...`, false);
@@ -3709,6 +3723,12 @@ function pollBackupJobStatus(jobId, kind) {
                 document.getElementById('backup-create-btn').disabled = false;
             }
         } catch (e) {
+            if (e instanceof ApiNetworkError) {
+                const delay = retryDelay;
+                retryDelay = Math.min(retryDelay * 2, 30000);
+                setTimeout(poll, delay);
+                return;
+            }
             setProgress(false);
             setBackupStatus(`Ошибка ${labelBase.toLowerCase()}: ` + e.message, true);
             document.getElementById('sync-export-btn').disabled = false;
@@ -3895,9 +3915,11 @@ async function loadAlexandriteBackupStats() {
 
 function pollAlexandriteExportStatus(jobId) {
     const btn = document.getElementById('alexandrite-sync-export-btn');
+    let retryDelay = 1000;
     const poll = async () => {
         try {
             const data = await api(`${API_BASE}/backup/alexandrite/export-status/${jobId}`);
+            retryDelay = 1000;
             if (data.status === 'starting') {
                 setBackupStatus('Подготовка к загрузке папки Alexandrite...', false);
                 setAlexandriteBackupProgress(true, 0, 'Подготовка...');
@@ -3921,6 +3943,12 @@ function pollAlexandriteExportStatus(jobId) {
                 if (btn) btn.disabled = false;
             }
         } catch (e) {
+            if (e instanceof ApiNetworkError) {
+                const delay = retryDelay;
+                retryDelay = Math.min(retryDelay * 2, 30000);
+                setTimeout(poll, delay);
+                return;
+            }
             setBackupStatus('Ошибка получения статуса загрузки Alexandrite: ' + e.message, true);
             setAlexandriteBackupProgress(false);
             if (btn) btn.disabled = false;
