@@ -67,6 +67,30 @@ def set_enabled(extension_id: str, enabled: bool) -> dict:
     return next(item for item in list_extensions() if item["id"] == extension_id)
 
 
+def remove_extension(extension_id: str) -> None:
+    with _LOCK:
+        saved = _read_registry()
+        if extension_id not in saved:
+            raise KeyError(extension_id)
+        del saved[extension_id]
+        _write_registry(saved)
+
+
+def update_extension(extension_id: str, updates: dict) -> dict:
+    with _LOCK:
+        saved = _read_registry()
+        current = saved.get(extension_id)
+        if current is None:
+            raise KeyError(extension_id)
+        manifest = {
+            **current,
+            **updates,
+            "id": extension_id,
+            "enabled": current.get("enabled", False),
+        }
+        return install_manifest(manifest)
+
+
 def install_manifest(manifest: dict) -> dict:
     required = {"id", "name", "url"}
     if not required.issubset(manifest):
@@ -80,12 +104,17 @@ def install_manifest(manifest: dict) -> dict:
     parsed = urlparse(url)
     if parsed.scheme not in {"http", "https"} or not parsed.netloc:
         raise ValueError("url должен быть абсолютным HTTP(S)-адресом")
+    health_url = str(manifest.get("health_url") or "").strip()[:1000]
+    if health_url:
+        parsed_health_url = urlparse(health_url)
+        if parsed_health_url.scheme not in {"http", "https"} or not parsed_health_url.netloc:
+            raise ValueError("Health URL должен быть абсолютным HTTP(S)-адресом")
     extension = {
         "id": extension_id,
         "name": str(manifest["name"]).strip()[:100],
         "description": str(manifest.get("description", "")).strip()[:500],
         "url": url,
-        "health_url": str(manifest.get("health_url", "")).strip()[:1000] or None,
+        "health_url": health_url or None,
         "icon": str(manifest.get("icon", "bi-box")).strip()[:100],
         "enabled": bool(manifest.get("enabled", False)),
     }

@@ -18,6 +18,22 @@ class ProjectUpdate(ProjectBase):
     description: Optional[str] = None
 
 
+class ExtensionEnabledUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool
+
+
+class ExtensionUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=100)
+    url: str = Field(min_length=1, max_length=1000)
+    description: str = Field(default="", max_length=500)
+    health_url: Optional[str] = Field(default=None, max_length=1000)
+    icon: str = Field(default="bi-box", max_length=100)
+
+
 class DocumentItemOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: int

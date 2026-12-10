@@ -6,8 +6,15 @@ import httpx
 from fastapi import APIRouter, File, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, StreamingResponse
 
-from app.extensions import install_manifest, list_extensions, set_enabled
+from app.extensions import (
+    install_manifest,
+    list_extensions,
+    remove_extension,
+    set_enabled,
+    update_extension as update_extension_manifest,
+)
 from app.extension_deployer import get_job, start_deployment
+from app.schemas import ExtensionEnabledUpdate, ExtensionUpdate
 
 
 router = APIRouter(tags=["extensions"])
@@ -95,11 +102,31 @@ async def get_extensions():
 
 
 @router.patch("/api/extensions/{extension_id}")
-async def update_extension(extension_id: str, payload: dict):
-    if "enabled" not in payload or not isinstance(payload["enabled"], bool):
-        raise HTTPException(status_code=422, detail="Поле enabled должно быть логическим")
+async def update_extension(extension_id: str, payload: ExtensionEnabledUpdate | ExtensionUpdate):
     try:
-        return set_enabled(extension_id, payload["enabled"])
+        if isinstance(payload, ExtensionEnabledUpdate):
+            return set_enabled(extension_id, payload.enabled)
+        return update_extension_manifest(extension_id, payload.model_dump())
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Приложение не найдено") from None
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.put("/api/extensions/{extension_id}")
+async def edit_extension(extension_id: str, payload: ExtensionUpdate):
+    try:
+        return update_extension_manifest(extension_id, payload.model_dump())
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Приложение не найдено") from None
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.delete("/api/extensions/{extension_id}", status_code=204)
+async def delete_extension(extension_id: str):
+    try:
+        remove_extension(extension_id)
     except KeyError:
         raise HTTPException(status_code=404, detail="Приложение не найдено") from None
 

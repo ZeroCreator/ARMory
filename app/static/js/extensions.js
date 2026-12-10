@@ -43,6 +43,60 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     });
 
+    const editModal = document.getElementById('edit-extension-modal');
+    const editForm = document.getElementById('edit-extension-form');
+    const editSaveButton = document.getElementById('edit-extension-save');
+    let editingExtensionId = null;
+
+    document.querySelectorAll('.extension-edit').forEach(button => {
+        button.addEventListener('click', () => {
+            const card = button.closest('[data-extension-id]');
+            editingExtensionId = card.dataset.extensionId;
+            editForm.elements.name.value = card.dataset.extensionName;
+            editForm.elements.url.value = card.dataset.extensionUrl;
+            editForm.elements.health_url.value = card.dataset.extensionHealthUrl;
+            editForm.elements.icon.value = card.dataset.extensionIcon;
+            editForm.elements.description.value = card.dataset.extensionDescription;
+            bootstrap.Modal.getOrCreateInstance(editModal).show();
+        });
+    });
+
+    document.querySelectorAll('.extension-delete').forEach(button => {
+        button.addEventListener('click', async () => {
+            const card = button.closest('[data-extension-id]');
+            if (!await showConfirm(`Удалить приложение «${card.dataset.extensionName}»?`, 'Удаление')) return;
+            button.disabled = true;
+            try {
+                const response = await fetch(`/api/extensions/${card.dataset.extensionId}`, {method: 'DELETE'});
+                if (!response.ok) throw new Error((await response.json()).detail || `HTTP ${response.status}`);
+                window.location.reload();
+            } catch (error) {
+                showToast(error.message, 'danger');
+                button.disabled = false;
+            }
+        });
+    });
+
+    editForm?.addEventListener('submit', async event => {
+        event.preventDefault();
+        if (!editingExtensionId) return;
+        editSaveButton.disabled = true;
+        try {
+            const body = Object.fromEntries(new FormData(editForm).entries());
+            const response = await fetch(`/api/extensions/${editingExtensionId}`, {
+                method: 'PATCH',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify(body),
+            });
+            if (!response.ok) throw new Error((await response.json()).detail || `HTTP ${response.status}`);
+            bootstrap.Modal.getInstance(editModal)?.hide();
+            window.location.reload();
+        } catch (error) {
+            showToast(`Не удалось изменить подключение: ${error.message}`, 'danger');
+            editSaveButton.disabled = false;
+        }
+    });
+
     const form = document.getElementById('deploy-extension-form');
     form?.addEventListener('submit', async event => {
         event.preventDefault();
