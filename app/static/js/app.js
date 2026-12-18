@@ -22,10 +22,34 @@ async function api(url, options = {}) {
     return res.json();
 }
 
+function formatDateDayMonthYear(value) {
+    if (!value) return '';
+    const rawValue = value instanceof Date ? '' : String(value).trim();
+    const dateOnly = rawValue.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (dateOnly) return `${dateOnly[3]}.${dateOnly[2]}.${dateOnly[1]}`;
+
+    const date = value instanceof Date ? value : new Date(value);
+    if (Number.isNaN(date.getTime())) return '';
+    return new Intl.DateTimeFormat('ru-RU', {
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+    }).format(date);
+}
+
+function formatDateTimeDayMonthYear(value) {
+    if (value === null || value === undefined || value === '') return '';
+    const date = value instanceof Date ? value : new Date(value);
+    if (Number.isNaN(date.getTime())) return '';
+    const time = new Intl.DateTimeFormat('ru-RU', {
+        hour: '2-digit',
+        minute: '2-digit',
+    }).format(date);
+    return `${formatDateDayMonthYear(date)} ${time}`;
+}
+
 function formatDate(iso) {
-    if (!iso) return '';
-    const d = new Date(iso);
-    return d.toLocaleDateString('ru-RU') + ' ' + d.toLocaleTimeString('ru-RU', {hour:'2-digit', minute:'2-digit'});
+    return iso ? formatDateTimeDayMonthYear(iso) : '';
 }
 
 function formatSize(bytes) {
@@ -3194,7 +3218,7 @@ function renderCalendarEventsList() {
         const start = new Date(e.start_date);
         const isPast = start < now;
         const isOverdue = isPast && activeReminderIds.has(e.id);
-        const dateStr = start.toLocaleDateString('ru-RU');
+        const dateStr = formatDateDayMonthYear(start);
         const timeStr = e.all_day ? 'весь день' : start.toLocaleTimeString('ru-RU', {hour:'2-digit', minute:'2-digit'});
         const project = e.project_id == null ? null : allProjects.find(p => p.id === e.project_id);
         const projectStr = project ? `<div class="calendar-event-project">${escapeHtml(project.name)}</div>` : '';
@@ -3493,7 +3517,7 @@ function renderProjectCalendarEventsList() {
         const start = new Date(e.start_date);
         const isPast = start < now;
         const isOverdue = isPast && activeReminderIds.has(e.id);
-        const dateStr = start.toLocaleDateString('ru-RU');
+        const dateStr = formatDateDayMonthYear(start);
         const timeStr = e.all_day ? 'весь день' : start.toLocaleTimeString('ru-RU', {hour:'2-digit', minute:'2-digit'});
         const reminderStr = e.reminder_minutes != null ? ` · <i class="bi bi-bell"></i> за ${e.reminder_minutes} мин` : '';
         return `
@@ -4158,7 +4182,7 @@ function truncate(str, len) {
 function formatReminderTime(reminder) {
     if (!reminder.start_date) return '';
     const start = new Date(reminder.start_date);
-    const dateStr = start.toLocaleDateString('ru-RU');
+    const dateStr = formatDateDayMonthYear(start);
     if (reminder.all_day) return dateStr + ' (весь день)';
     const timeStr = start.toLocaleTimeString('ru-RU', {hour:'2-digit', minute:'2-digit'});
     return `${dateStr} ${timeStr}`;
@@ -4774,7 +4798,7 @@ function formatDailyNewsDate(item) {
     if (Number.isNaN(date.getTime())) return '';
     const time = date.toLocaleTimeString('ru-RU', {hour: '2-digit', minute: '2-digit'});
     if (item.type === 'task') {
-        const dateText = date.toLocaleDateString('ru-RU', {day: '2-digit', month: '2-digit'});
+        const dateText = formatDateDayMonthYear(date);
         return item.is_overdue ? `Просрочено · ${dateText} ${time}` : `Сегодня · ${time}`;
     }
     return `Сегодня · ${time}`;

@@ -1,6 +1,7 @@
 import asyncio
-from datetime import datetime
+from datetime import date, datetime, time, timedelta, timezone
 from typing import Optional
+from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel
 
@@ -10,9 +11,7 @@ import os
 import platform
 import subprocess
 import uuid
-from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import StreamingResponse
@@ -29,7 +28,17 @@ from app.config import Settings, get_settings
 from app.auth import get_current_email
 from app.database import get_db
 from app.events import broadcast
-from app.models import Assignee, Project, Task, TaskAssignee, TaskAttachment, TaskStatus, TaskStatusHistory, TaskTimeSession
+from app.models import (
+    Assignee,
+    Project,
+    Task,
+    TaskAssignee,
+    TaskAttachment,
+    TaskStatus,
+    TaskStatusHistory,
+    TaskTimeAdjustment,
+    TaskTimeSession,
+)
 from app.routers.collabora import build_collabora_iframe_url
 from app.routers.wopi import OFFICE_EXTENSIONS, encode_file_id
 from app.storage import StorageBackend, get_storage
@@ -67,6 +76,7 @@ from app.schemas import (
     TaskTimeStart,
     TaskTimeStateOut,
     TaskTimeExportRequest,
+    TaskTimeReportOut,
     TaskStatusOut,
     TaskStatusReorderRequest,
     TaskStatusUpdate,
@@ -155,6 +165,7 @@ async def _get_task(project_id: int, task_id: int, db: AsyncSession) -> Task:
             selectinload(Task.attachments),
             selectinload(Task.assignees),
             selectinload(Task.time_sessions),
+            selectinload(Task.time_adjustments),
         )
         .where(Task.id == task_id, Task.project_id == project_id)
     )
@@ -292,6 +303,85 @@ def _default_task_time_phase(task: Task) -> str:
 
     status_name = task.status.name.strip().casefold() if task.status else ""
     return "testing" if status_name in {"тестирование", "testing", "qa"} else "work"
+
+
+def _as_naive_utc(value: datetime) -> datetime:
+    if value.tzinfo is None:
+        return value
+    return value.astimezone(timezone.utc).replace(tzinfo=None)
+
+
+def _task_time_period_bounds(
+    date_from: date | None,
+    date_to: date | None,
+    timezone_name: str,
+) -> tuple[datetime | None, datetime | None]:
+    if date_from is not None and date_to is not None and date_from > date_to:
+        raise HTTPException(status_code=422, detail="Начало периода не может быть позже его окончания")
+
+    reporting_timezone = ZoneInfo(timezone_name)
+    period_start = None
+    period_end = None
+    if date_from is not None:
+        period_start = datetime.combine(date_from, time.min, tzinfo=reporting_timezone)
+        period_start = period_start.astimezone(timezone.utc).replace(tzinfo=None)
+    if date_to is not None:
+        period_end = datetime.combine(date_to + timedelta(days=1), time.min, tzinfo=reporting_timezone)
+        period_end = period_end.astimezone(timezone.utc).replace(tzinfo=None)
+    return period_start, period_end
+
+
+def _seconds_in_task_time_period(
+    started_at: datetime,
+    ended_at: datetime | None,
+    period_start: datetime | None,
+    period_end: datetime | None,
+    now: datetime,
+) -> int:
+    interval_start = _as_naive_utc(started_at)
+    interval_end = _as_naive_utc(ended_at or now)
+    clipped_start = max(interval_start, period_start) if period_start is not None else interval_start
+    clipped_end = min(interval_end, period_end) if period_end is not None else interval_end
+    return max(0, int((clipped_end - clipped_start).total_seconds()))
+
+
+def _task_time_period_values(
+    task: Task,
+    period_start: datetime | None,
+    period_end: datetime | None,
+    now: datetime,
+) -> dict[str, int | bool]:
+    values = {"work": 0, "testing": 0, "actual": 0}
+    period_has_time = False
+
+    for session in task.time_sessions:
+        if session.phase not in {"work", "testing"}:
+            continue
+        seconds = _seconds_in_task_time_period(
+            session.started_at,
+            session.ended_at,
+            period_start,
+            period_end,
+            now,
+        )
+        if seconds:
+            values[session.phase] += seconds
+            period_has_time = True
+
+    for adjustment in task.time_adjustments:
+        if adjustment.phase not in values:
+            continue
+        created_at = _as_naive_utc(adjustment.created_at)
+        if period_start is not None and created_at < period_start:
+            continue
+        if period_end is not None and created_at >= period_end:
+            continue
+        values[adjustment.phase] += adjustment.seconds_delta
+        period_has_time = True
+
+    values["actual"] += values["work"] + values["testing"]
+    values["has_time"] = period_has_time
+    return values
 
 
 def _require_mcp_time_request(request: Request) -> None:
@@ -823,6 +913,44 @@ async def list_tasks_global(
     return result.scalars().all()
 
 
+@global_router.get("/tasks/time/report", response_model=list[TaskTimeReportOut])
+async def list_task_time_report(
+    project_id: Optional[int] = None,
+    date_from: Optional[date] = None,
+    date_to: Optional[date] = None,
+    db: AsyncSession = Depends(get_db),
+):
+    if date_from is None and date_to is None:
+        raise HTTPException(status_code=422, detail="Укажите хотя бы одну границу периода")
+    settings = get_settings()
+    period_start, period_end = _task_time_period_bounds(date_from, date_to, settings.timezone)
+    query = select(Task).options(
+        selectinload(Task.status),
+        selectinload(Task.attachments),
+        selectinload(Task.time_sessions),
+        selectinload(Task.time_adjustments),
+    )
+    if project_id is not None:
+        await _get_project(project_id, db)
+        query = query.where(Task.project_id == project_id)
+    result = await db.execute(query.order_by(Task.is_closed.asc(), Task.created_at.asc()))
+    now = datetime.utcnow()
+    report_tasks = []
+    for task in result.scalars().all():
+        period_values = _task_time_period_values(task, period_start, period_end, now)
+        if not period_values["has_time"]:
+            continue
+        task_data = TaskOut.model_validate(task).model_dump()
+        report_tasks.append(TaskTimeReportOut(
+            **task_data,
+            period_work_seconds=period_values["work"],
+            period_testing_seconds=period_values["testing"],
+            period_actual_seconds=period_values["actual"],
+            period_has_time=period_values["has_time"],
+        ))
+    return report_tasks
+
+
 @global_router.get("/tasks/{task_id}", response_model=TaskOut)
 async def get_task_global(task_id: int, db: AsyncSession = Depends(get_db)):
     """Получить задачу по глобальному ID (без указания проекта)."""
@@ -947,7 +1075,10 @@ async def _get_time_control_task(task_id: int, db: AsyncSession) -> Task:
     """Блокирует запись задачи перед проверкой и изменением учёта времени."""
     await db.execute(update(Task).where(Task.id == task_id).values(updated_at=Task.updated_at))
     result = await db.execute(select(Task).options(
-        selectinload(Task.status), selectinload(Task.attachments), selectinload(Task.time_sessions),
+        selectinload(Task.status),
+        selectinload(Task.attachments),
+        selectinload(Task.time_sessions),
+        selectinload(Task.time_adjustments),
     ).where(Task.id == task_id))
     task = result.scalar_one_or_none()
     if task is None:
@@ -1190,22 +1321,50 @@ async def _apply_task_update(
         task.result = _append_task_text(task.result, update_data["result_append"])
     if "estimated_minutes" in update_data:
         task.estimated_minutes = update_data["estimated_minutes"]
-    if "work_seconds" in update_data:
-        task.manual_work_seconds = update_data["work_seconds"]
-        task.manual_work_session_baseline = task._tracked_time_for_phase("work")
-    if "testing_seconds" in update_data:
-        task.manual_testing_seconds = update_data["testing_seconds"]
-        task.manual_testing_session_baseline = task._tracked_time_for_phase("testing")
-    if ("work_seconds" in update_data or "testing_seconds" in update_data) and "actual_seconds" not in update_data:
-        task.manual_actual_seconds = None
-        task.manual_actual_session_baseline = (
-            task._tracked_time_for_phase("work") + task._tracked_time_for_phase("testing")
-        )
-    if "actual_seconds" in update_data:
-        task.manual_actual_seconds = update_data["actual_seconds"]
-        task.manual_actual_session_baseline = (
-            task._tracked_time_for_phase("work") + task._tracked_time_for_phase("testing")
-        )
+    has_phase_time_update = "work_seconds" in update_data or "testing_seconds" in update_data
+    if has_phase_time_update or "actual_seconds" in update_data:
+        current_work_seconds = task.work_seconds
+        current_testing_seconds = task.testing_seconds
+        target_work_seconds = update_data.get("work_seconds", current_work_seconds)
+        target_testing_seconds = update_data.get("testing_seconds", current_testing_seconds)
+        adjustment_created_at = datetime.utcnow()
+
+        if "work_seconds" in update_data:
+            _record_task_time_adjustment(
+                task,
+                db,
+                phase="work",
+                seconds_delta=target_work_seconds - current_work_seconds,
+                created_at=adjustment_created_at,
+            )
+        if "testing_seconds" in update_data:
+            _record_task_time_adjustment(
+                task,
+                db,
+                phase="testing",
+                seconds_delta=target_testing_seconds - current_testing_seconds,
+                created_at=adjustment_created_at,
+            )
+
+        if "actual_seconds" in update_data:
+            target_actual_seconds = update_data["actual_seconds"]
+        elif has_phase_time_update:
+            task.manual_actual_seconds = None
+            task.manual_actual_session_baseline = (
+                task._tracked_time_for_phase("work") + task._tracked_time_for_phase("testing")
+            )
+            target_actual_seconds = target_work_seconds + target_testing_seconds
+        else:
+            target_actual_seconds = None
+
+        if target_actual_seconds is not None:
+            _record_task_time_adjustment(
+                task,
+                db,
+                phase="actual",
+                seconds_delta=target_actual_seconds - task.actual_seconds,
+                created_at=adjustment_created_at,
+            )
 
     if "is_closed" in update_data:
         was_closed = task.is_closed
@@ -1255,6 +1414,26 @@ async def _apply_task_update(
     return status_changed
 
 
+def _record_task_time_adjustment(
+    task: Task,
+    db: AsyncSession,
+    *,
+    phase: str,
+    seconds_delta: int,
+    created_at: datetime,
+) -> None:
+    if not seconds_delta:
+        return
+    adjustment = TaskTimeAdjustment(
+        task_id=task.id,
+        phase=phase,
+        seconds_delta=seconds_delta,
+        created_at=created_at,
+    )
+    task.time_adjustments.append(adjustment)
+    db.add(adjustment)
+
+
 @router.patch("/tasks/{task_id}", response_model=TaskOut)
 async def update_task(
     project_id: int,
@@ -1267,7 +1446,7 @@ async def update_task(
     status_changed = await _apply_task_update(task, data, project_id, db)
 
     await db.commit()
-    await db.refresh(task, attribute_names=["status", "attachments", "assignees", "time_sessions"])
+    await db.refresh(task, attribute_names=["status", "attachments", "assignees", "time_sessions", "time_adjustments"])
     broadcast({"type": "task_changed", "project_id": project_id, "task_id": task.id, "status_id": task.status_id})
     new_result = None
     update_data = data.model_dump(exclude_unset=True)
@@ -2547,6 +2726,12 @@ def _format_task_effort(seconds: int) -> str:
     return " ".join(parts)
 
 
+def _format_task_time_period_effort(seconds: int) -> str:
+    if seconds < 0:
+        return f"−{_format_task_effort(abs(seconds))}"
+    return _format_task_effort(seconds)
+
+
 def _format_signed_task_effort(seconds: int) -> str:
     """Форматирует отклонение фактического времени от планового."""
     if seconds == 0:
@@ -2576,6 +2761,7 @@ async def export_task_time_xlsx(
         selectinload(Task.status),
         selectinload(Task.project),
         selectinload(Task.time_sessions),
+        selectinload(Task.time_adjustments),
     ).where(Task.id.in_(set(data.task_ids)), Task.is_closed.is_(False))
     if data.project_id is not None:
         await _get_project(data.project_id, db)
@@ -2588,13 +2774,28 @@ async def export_task_time_xlsx(
         for task_id in dict.fromkeys(data.task_ids)
         if task_id in tasks_by_id
     ]
-    tasks = [
-        task for task in tasks
-        if task.estimated_minutes is not None
-        or task.work_seconds > 0
-        or task.testing_seconds > 0
-        or task.actual_seconds > 0
-    ]
+    period_values_by_task_id = {}
+    if data.date_from is not None or data.date_to is not None:
+        period_start, period_end = _task_time_period_bounds(
+            data.date_from,
+            data.date_to,
+            get_settings().timezone,
+        )
+        now = datetime.utcnow()
+        period_values_by_task_id = {
+            task.id: values
+            for task in tasks
+            if (values := _task_time_period_values(task, period_start, period_end, now))["has_time"]
+        }
+        tasks = [task for task in tasks if task.id in period_values_by_task_id]
+    else:
+        tasks = [
+            task for task in tasks
+            if task.estimated_minutes is not None
+            or task.work_seconds > 0
+            or task.testing_seconds > 0
+            or task.actual_seconds > 0
+        ]
     if not tasks:
         raise HTTPException(status_code=404, detail="Нет задач для экспорта")
 
@@ -2628,9 +2829,10 @@ async def export_task_time_xlsx(
     deviation_total = 0
     for task in tasks:
         estimate = task.estimated_minutes * 60 if task.estimated_minutes is not None else None
-        work_seconds = task.work_seconds
-        testing_seconds = task.testing_seconds
-        actual_seconds = task.actual_seconds
+        period_values = period_values_by_task_id.get(task.id)
+        work_seconds = period_values["work"] if period_values else task.work_seconds
+        testing_seconds = period_values["testing"] if period_values else task.testing_seconds
+        actual_seconds = period_values["actual"] if period_values else task.actual_seconds
         deviation = _get_task_time_deviation(task)
         row = [task.id]
         if include_project:
@@ -2639,9 +2841,9 @@ async def export_task_time_xlsx(
             (task.title or task.description or "—").strip() or "—",
             task.status.name if task.status else "—",
             _format_task_effort(estimate) if estimate is not None else "—",
-            _format_task_effort(work_seconds),
-            _format_task_effort(testing_seconds),
-            _format_task_effort(actual_seconds),
+            _format_task_time_period_effort(work_seconds),
+            _format_task_time_period_effort(testing_seconds),
+            _format_task_time_period_effort(actual_seconds),
             _format_signed_task_effort(deviation) if deviation is not None else "—",
         ])
         worksheet.append(row)

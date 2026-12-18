@@ -280,6 +280,7 @@ function rebuildStatusFilter() {
 }
 
 function applyFilters() {
+    updateFilterClearButtons();
     if (document.getElementById('task-time-table')) {
         timeTasks = allTasks;
         populateTimeFilters();
@@ -2129,7 +2130,7 @@ async function renderGantt() {
     ganttTimelineWidth = timelineWidth;
 
     if (rangeLabel) {
-        rangeLabel.textContent = `${minDate.toLocaleDateString('ru-RU')} — ${maxDate.toLocaleDateString('ru-RU')}`;
+        rangeLabel.textContent = `${formatDateDayMonthYear(minDate)} — ${formatDateDayMonthYear(maxDate)}`;
     }
 
     const today = new Date();
@@ -2165,7 +2166,7 @@ async function renderGantt() {
         const isToday = d.getTime() === today.getTime();
         const showMonth = i === 0 || d.getDate() === 1;
         const month = showMonth ? d.toLocaleDateString('ru-RU', { month: 'short' }).replace(/\.$/, '') : '';
-        rightHeaderHtml += `<div class="gantt-day-header${isToday ? ' today' : ''}" title="${d.toLocaleDateString('ru-RU')}">${month ? `<small>${month}</small>` : ''}${d.getDate()}</div>`;
+        rightHeaderHtml += `<div class="gantt-day-header${isToday ? ' today' : ''}" title="${formatDateDayMonthYear(d)}">${month ? `<small>${month}</small>` : ''}${d.getDate()}</div>`;
     }
     rightHeaderHtml += `</div></th></tr>`;
     theadRight.innerHTML = rightHeaderHtml;
@@ -2179,8 +2180,8 @@ async function renderGantt() {
         if (!start && !end) return;
         if (!start) start = end;
 
-        const startStr = start.toLocaleDateString('ru-RU');
-        const endStr = end ? end.toLocaleDateString('ru-RU') : '—';
+        const startStr = formatDateDayMonthYear(start);
+        const endStr = end ? formatDateDayMonthYear(end) : '—';
         const duration = end ? (daysDiff(start, end) + 1) : '—';
         const plannedEffort = t.estimated_minutes == null ? '—' : formatEffortTime(t.estimated_minutes * 60, true);
         const actualEffort = formatEffortTime(t.actual_seconds || 0, true);

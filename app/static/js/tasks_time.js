@@ -1,5 +1,9 @@
 let timeTasks = [];
 let displayedTimeTasks = [];
+let periodTimeMetrics = new Map();
+let periodReportActive = false;
+let periodReportError = null;
+let periodReportRequestId = 0;
 let timeProjects = {};
 let timeFilterOptions = {};
 let timeStatuses = {};
@@ -54,10 +58,11 @@ function isKnownTaskTimeLoginPage(text) {
 
 async function isTaskTimeAuthenticationResponse(response) {
     const responsePath = taskTimeResponsePath(response);
-    if (response.status === 401
+    if (response.headers?.get?.('x-armory-auth-source')
         || isOAuth2ProxyResponse(response)
         || responsePath === '/auth/login'
-        || responsePath === '/auth/set-password') {
+        || responsePath === '/auth/set-password'
+        || (response.status === 401 && response.headers?.get?.('www-authenticate'))) {
         return true;
     }
 
@@ -264,6 +269,9 @@ async function loadTaskTimeDataNow(refreshMetadata) {
     projectsMap = timeProjects;
     filterOptions = timeFilterOptions;
     assigneesMap = Object.fromEntries((timeFilterOptions.assignees || []).map(assignee => [assignee.email, assignee.name]));
+    const reportRequest = refreshTaskTimeReportData();
+    applyTimeFilters(false);
+    await reportRequest;
     populateTimeFilters();
     applyTimeFilters(false);
 
@@ -333,6 +341,55 @@ function populateTimeFilters() {
     populateTagFilterOptions('time-filter-tags', timeFilterOptions.tags);
 }
 
+function getTaskTimePeriodFilterValues() {
+    return {
+        dateFrom: document.getElementById('time-filter-period-from').value,
+        dateTo: document.getElementById('time-filter-period-to').value,
+    };
+}
+
+async function refreshTaskTimeReportData() {
+    const { dateFrom, dateTo } = getTaskTimePeriodFilterValues();
+    const requestId = ++periodReportRequestId;
+    const nextPeriodActive = Boolean(dateFrom || dateTo);
+    periodReportError = null;
+    if (!nextPeriodActive) {
+        periodReportActive = false;
+        periodTimeMetrics = new Map();
+        return;
+    }
+
+    const params = new URLSearchParams();
+    if (dateFrom) params.set('date_from', dateFrom);
+    if (dateTo) params.set('date_to', dateTo);
+    if (PROJECT_ID != null) params.set('project_id', String(PROJECT_ID));
+
+    try {
+        const report = await fetchTaskTimeJson(`/api/tasks/time/report?${params.toString()}`);
+        if (requestId !== periodReportRequestId) return;
+        periodReportActive = true;
+        periodTimeMetrics = new Map(report.map(task => [Number(task.id), {
+            work_seconds: task.period_work_seconds,
+            testing_seconds: task.period_testing_seconds,
+            actual_seconds: task.period_actual_seconds,
+            has_time: task.period_has_time,
+        }]));
+    } catch (error) {
+        if (error instanceof TaskTimeAuthenticationError) {
+            return;
+        }
+        if (requestId !== periodReportRequestId) return;
+        periodReportError = error instanceof Error ? error.message : String(error);
+    }
+}
+
+async function loadTaskTimeReport(resetPage = true) {
+    const reportRequest = refreshTaskTimeReportData();
+    applyTimeFilters(resetPage);
+    await reportRequest;
+    applyTimeFilters(resetPage);
+}
+
 function populateTimeSelect(select, options, defaultLabel = 'Все') {
     if (typeof setFilterOptions === 'function') {
         setFilterOptions(select, options, defaultLabel);
@@ -346,7 +403,17 @@ function populateTimeSelect(select, options, defaultLabel = 'Все') {
 }
 
 function applyTimeFilters(resetPage = true) {
+    updateFilterClearButtons();
     if (resetPage) currentTimePage = 1;
+    if (periodReportError) {
+        displayedTimeTasks = [];
+        document.getElementById('task-time-table-body').innerHTML = `<tr><td colspan="${IS_GLOBAL ? 11 : 10}" class="text-center text-danger py-4">${escapeTimeHtml(periodReportError)}</td></tr>`;
+        document.getElementById('task-time-table-foot').innerHTML = '';
+        document.getElementById('task-time-export-xlsx').disabled = true;
+        renderTaskTimePagination(0);
+        updateTimeTaskSelectionControl([]);
+        return;
+    }
     const search = document.getElementById('time-filter-search').value.trim().toLocaleLowerCase('ru');
     const statuses = getFilterValues('time-filter-status');
     const projects = getFilterValues('time-filter-project');
@@ -355,8 +422,6 @@ function applyTimeFilters(resetPage = true) {
     const listNames = getFilterValues('time-filter-list');
     const tags = getFilterValues('time-filter-tags');
     const dueBefore = document.getElementById('time-filter-due-before').value;
-    const createdAfter = document.getElementById('time-filter-created-after').value;
-    const createdBefore = document.getElementById('time-filter-created-before').value;
     const workStartedAfter = document.getElementById('time-filter-work-started-after').value;
     const workStartedBefore = document.getElementById('time-filter-work-started-before').value;
     const selectedOnly = document.getElementById('time-filter-selected-only')?.checked || false;
@@ -368,9 +433,6 @@ function applyTimeFilters(resetPage = true) {
         if (priorities.length && !priorities.includes(task.priority)) return false;
         if (assignees.length && !(task.assignee_emails || [task.assignee_email]).some(email => assignees.includes(email))) return false;
         if (listNames.length && !listNames.includes(task.list_name)) return false;
-        const taskCreated = String(task.created_at || '').slice(0, 10);
-        if (createdAfter && taskCreated < createdAfter) return false;
-        if (createdBefore && taskCreated > createdBefore) return false;
         const taskWorkStarted = String(task.work_started_at || '').slice(0, 10);
         if (workStartedAfter && (!taskWorkStarted || taskWorkStarted < workStartedAfter)) return false;
         if (workStartedBefore && (!taskWorkStarted || taskWorkStarted > workStartedBefore)) return false;
@@ -406,8 +468,8 @@ function resetTimeFilters() {
         'time-filter-list',
         'time-filter-tags',
         'time-filter-due-before',
-        'time-filter-created-after',
-        'time-filter-created-before',
+        'time-filter-period-from',
+        'time-filter-period-to',
         'time-filter-work-started-after',
         'time-filter-work-started-before',
     ].forEach(id => {
@@ -415,7 +477,8 @@ function resetTimeFilters() {
     });
     const selectedOnly = document.getElementById('time-filter-selected-only');
     if (selectedOnly) selectedOnly.checked = false;
-    applyTimeFilters();
+    updateFilterClearButtons();
+    loadTaskTimeReport();
 }
 
 function syncTimeTaskSelection(tasks) {
@@ -467,6 +530,8 @@ async function exportTaskTimeXlsx() {
             body: JSON.stringify({
                 task_ids: displayedTimeTasks.map(task => task.id),
                 project_id: PROJECT_ID,
+                date_from: getTaskTimePeriodFilterValues().dateFrom || null,
+                date_to: getTaskTimePeriodFilterValues().dateTo || null,
             }),
         });
         const blob = await response.blob();
@@ -488,6 +553,7 @@ async function exportTaskTimeXlsx() {
 }
 
 function hasTimeValues(task) {
+    if (periodReportActive) return periodTimeMetrics.has(Number(task.id));
     const statusName = String(task.status?.name || '').trim().toLocaleLowerCase('ru');
     return task.estimated_minutes != null
         || (task.work_seconds || 0) > 0
@@ -524,6 +590,11 @@ function getTaskTimeDeviation(task) {
     return (task.actual_seconds || 0) - estimate;
 }
 
+function getTaskTimeDisplayValue(task, field) {
+    if (!periodReportActive) return task[`${field}_seconds`] || 0;
+    return periodTimeMetrics.get(Number(task.id))?.[`${field}_seconds`] || 0;
+}
+
 function getTimeSortValue(task, key) {
     if (key === 'created_at') {
         const createdAt = Date.parse(task.created_at || '');
@@ -533,6 +604,9 @@ function getTimeSortValue(task, key) {
     if (key === 'title') return task.title || task.description || '';
     if (key === 'status') return task.status?.name || '';
     if (key === 'time_tracking_status') return getTimeTrackingLabel(task.time_tracking_status);
+    if (['work_seconds', 'testing_seconds', 'actual_seconds'].includes(key)) {
+        return getTaskTimeDisplayValue(task, key.replace('_seconds', ''));
+    }
     return task[key] ?? -1;
 }
 
@@ -695,15 +769,17 @@ function renderTaskTimeTable(tasks) {
             plannedTotal += task.estimated_minutes * 60;
             plannedCount += 1;
         }
-        workTotal += task.work_seconds || 0;
-        testingTotal += task.testing_seconds || 0;
-        actualTotal += task.actual_seconds || 0;
+        workTotal += getTaskTimeDisplayValue(task, 'work');
+        testingTotal += getTaskTimeDisplayValue(task, 'testing');
+        actualTotal += getTaskTimeDisplayValue(task, 'actual');
         deviationTotal += getTaskTimeDeviation(task) ?? 0;
     });
 
     body.innerHTML = pageTasks.map(task => {
         const estimate = task.estimated_minutes == null ? null : task.estimated_minutes * 60;
-        const actual = task.actual_seconds || 0;
+        const workSeconds = getTaskTimeDisplayValue(task, 'work');
+        const testingSeconds = getTaskTimeDisplayValue(task, 'testing');
+        const actual = getTaskTimeDisplayValue(task, 'actual');
         const deviation = getTaskTimeDeviation(task);
         const deviationClass = getDeviationClass(deviation);
         const projectCell = IS_GLOBAL ? `<td>${escapeTimeHtml(timeProjects[task.project_id] || `Проект #${task.project_id}`)}</td>` : '';
@@ -720,9 +796,9 @@ function renderTaskTimeTable(tasks) {
             <td>${renderTimeStatusControl(task)}</td>
             <td>${renderTimeTrackingStatusControl(task)}</td>
             <td class="text-nowrap">${estimate == null ? '—' : formatEffortTime(estimate)}</td>
-            <td class="text-nowrap ${getTaskTimeEffortCellClass(task, 'work')}"><div class="task-time-effort"><span>${formatEffortTime(task.work_seconds || 0)}</span>${renderTimeTimerControl(task, 'work')}</div></td>
-            <td class="text-nowrap ${getTaskTimeEffortCellClass(task, 'testing')}"><div class="task-time-effort"><span>${formatEffortTime(task.testing_seconds || 0)}</span>${renderTimeTimerControl(task, 'testing')}</div></td>
-            <td class="text-nowrap fw-semibold">${formatEffortTime(actual)}</td>
+            <td class="text-nowrap ${getTaskTimeEffortCellClass(task, 'work')}"><div class="task-time-effort"><span>${formatTaskTimePeriodEffort(workSeconds)}</span>${renderTimeTimerControl(task, 'work')}</div></td>
+            <td class="text-nowrap ${getTaskTimeEffortCellClass(task, 'testing')}"><div class="task-time-effort"><span>${formatTaskTimePeriodEffort(testingSeconds)}</span>${renderTimeTimerControl(task, 'testing')}</div></td>
+            <td class="text-nowrap fw-semibold">${formatTaskTimePeriodEffort(actual)}</td>
             <td class="text-nowrap ${deviationClass}">${formatTaskTimeDeviation(deviation)}</td>
         </tr>`;
     }).join('');
@@ -731,9 +807,9 @@ function renderTaskTimeTable(tasks) {
     foot.innerHTML = `<tr>
         <td colspan="${5 + projectColumnCount}" class="text-end">Итого</td>
         <td>${plannedCount ? formatEffortTime(plannedTotal) : '—'}</td>
-        <td>${formatEffortTime(workTotal)}</td>
-        <td>${formatEffortTime(testingTotal)}</td>
-        <td>${formatEffortTime(actualTotal)}</td>
+        <td>${formatTaskTimePeriodEffort(workTotal)}</td>
+        <td>${formatTaskTimePeriodEffort(testingTotal)}</td>
+        <td>${formatTaskTimePeriodEffort(actualTotal)}</td>
         <td class="${totalDeviationClass}">${formatTaskTimeDeviation(deviationTotal)}</td>
     </tr>`;
     renderTaskTimePagination(totalPages);
@@ -855,6 +931,11 @@ function formatEffortTime(seconds) {
     if (hours) parts.push(`${hours} ч`);
     if (minutes || !hours) parts.push(`${minutes} мин`);
     return parts.join(' ');
+}
+
+function formatTaskTimePeriodEffort(seconds) {
+    const value = Number(seconds) || 0;
+    return value < 0 ? `−${formatEffortTime(Math.abs(value))}` : formatEffortTime(value);
 }
 
 function formatSignedEffortTime(seconds) {

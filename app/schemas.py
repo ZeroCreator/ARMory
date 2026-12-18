@@ -1,5 +1,5 @@
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-from datetime import datetime
+from datetime import date, datetime
 from typing import List, Literal, Optional
 from app.models import DocType
 
@@ -367,6 +367,13 @@ class TaskOut(BaseModel):
     active_time_phase: Optional[Literal["work", "testing"]] = None
 
 
+class TaskTimeReportOut(TaskOut):
+    period_work_seconds: int
+    period_testing_seconds: int
+    period_actual_seconds: int
+    period_has_time: bool
+
+
 class TaskCreate(BaseModel):
     status_id: int
     title: Optional[str] = None
@@ -591,6 +598,14 @@ class TaskTimeStateOut(BaseModel):
 class TaskTimeExportRequest(BaseModel):
     task_ids: List[int] = Field(min_length=1)
     project_id: Optional[int] = Field(default=None, ge=1)
+    date_from: Optional[date] = None
+    date_to: Optional[date] = None
+
+    @model_validator(mode="after")
+    def validate_period(self):
+        if self.date_from is not None and self.date_to is not None and self.date_from > self.date_to:
+            raise ValueError("Начало периода не может быть позже его окончания")
+        return self
 
 
 class KanbanStatusExport(BaseModel):

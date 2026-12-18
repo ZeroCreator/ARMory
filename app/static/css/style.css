@@ -3724,6 +3724,149 @@ footer {
     white-space: nowrap;
 }
 
+.filter-clear-control {
+    position: relative;
+    display: block;
+    width: 100%;
+    min-width: 0;
+}
+
+.filter-clear-control > .form-control {
+    width: 100%;
+    padding-right: 2.25rem;
+}
+
+.filter-clear-date-control > .form-control {
+    padding-right: 4rem;
+}
+
+.date-filter-control > .date-filter-display {
+    cursor: pointer;
+}
+
+.date-filter-control {
+    position: relative;
+    width: 100%;
+    min-width: 0;
+}
+
+.date-filter-calendar-toggle {
+    position: absolute;
+    top: 50%;
+    right: 0.35rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.5rem;
+    height: 1.75rem;
+    padding: 0;
+    transform: translateY(-50%);
+    border: 0;
+    border-radius: 0.25rem;
+    color: #fff;
+    background: transparent;
+    cursor: pointer;
+}
+
+.date-filter-calendar-toggle:hover {
+    color: #fff;
+}
+
+.filter-clear-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.15rem;
+    height: 1.15rem;
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    color: #fff;
+    background: transparent;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.filter-clear-control > .filter-clear-button {
+    position: absolute;
+    top: 50%;
+    right: 0.45rem;
+    transform: translateY(-50%);
+}
+
+.filter-clear-date-control > .filter-clear-button {
+    right: 2rem;
+}
+
+.filter-clear-button[hidden] {
+    display: none;
+}
+
+.filter-clear-button:hover {
+    background: transparent;
+    opacity: 0.8;
+}
+
+.filter-clear-button:focus-visible {
+    outline: 1px solid rgba(255, 255, 255, 0.9);
+    outline-offset: 1px;
+}
+
+.filter-clear-button i {
+    font-size: 0.6rem;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.75), 0 0 2px rgba(0, 0, 0, 0.6);
+}
+
+.filter-clear-control input[type="search"]::-webkit-search-cancel-button {
+    display: none;
+}
+
+.multi-filter-control.filter-clear-enabled {
+    display: block;
+}
+
+.multi-filter-control.filter-clear-enabled .multi-filter-button {
+    width: 100%;
+    padding-right: 3rem;
+    background-position: right 2rem center;
+}
+
+.multi-filter-control.filter-clear-enabled .filter-clear-button {
+    position: absolute;
+    z-index: 2;
+    top: 50%;
+    right: 0.45rem;
+    transform: translateY(-50%);
+}
+
+.filter-clear-checkbox-control {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding-left: 0;
+    padding-right: 1.75rem;
+}
+
+.filter-clear-checkbox-control .form-check-input {
+    position: static;
+    flex: 0 0 auto;
+    float: none;
+    margin: 0;
+}
+
+.filter-clear-checkbox-control .form-check-label {
+    flex: 1 1 auto;
+}
+
+.filter-clear-checkbox-control .filter-clear-button {
+    position: absolute;
+    top: 50%;
+    right: 0;
+    transform: translateY(-50%);
+}
+
 .multi-filter-menu {
     position: absolute;
     z-index: 1080;
@@ -3827,6 +3970,19 @@ footer {
     background: transparent;
     border: 0;
     box-shadow: none;
+}
+
+.kanban-search-block .filter-clear-control {
+    flex: 1 1 auto;
+}
+
+.kanban-search-block .filter-clear-control > .form-control {
+    width: 100%;
+    padding-right: 2.25rem;
+}
+
+.kanban-search-block .filter-clear-button {
+    right: 0.25rem;
 }
 
 .kanban-search-block:focus-within {

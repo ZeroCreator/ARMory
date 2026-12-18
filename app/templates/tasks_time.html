@@ -125,26 +125,46 @@
                     <select class="form-select" id="time-filter-tags" data-multi-filter onchange="applyTimeFilters()"></select>
                 </div>
                 <div class="col-lg-3 col-md-6">
-                    <label class="form-label" for="time-filter-due-before">Дедлайн до</label>
-                    <input type="date" class="form-control" id="time-filter-due-before" onchange="applyTimeFilters()">
+                    <label class="form-label" for="time-filter-due-before-display">Дедлайн до</label>
+                    <div class="date-filter-control" data-date-filter-control>
+                        <input type="text" class="form-control date-filter-display" id="time-filter-due-before-display" data-date-filter-display placeholder="дд.мм.гггг" autocomplete="off">
+                        <input type="hidden" id="time-filter-due-before" data-date-filter-value onchange="applyTimeFilters()">
+                        <button type="button" class="date-filter-calendar-toggle" data-date-filter-toggle aria-label="Открыть календарь" title="Открыть календарь"><i class="bi bi-calendar3" aria-hidden="true"></i></button>
+                    </div>
                 </div>
             </div>
             <div class="row g-3 mt-1 align-items-end">
                 <div class="col-lg-2 col-md-4">
-                    <label class="form-label" for="time-filter-created-after">Создано с</label>
-                    <input type="date" class="form-control" id="time-filter-created-after" onchange="applyTimeFilters()">
+                    <label class="form-label" for="time-filter-period-from-display">Время с</label>
+                    <div class="date-filter-control" data-date-filter-control>
+                        <input type="text" class="form-control date-filter-display" id="time-filter-period-from-display" data-date-filter-display placeholder="дд.мм.гггг" autocomplete="off">
+                        <input type="hidden" id="time-filter-period-from" data-date-filter-value onchange="loadTaskTimeReport()">
+                        <button type="button" class="date-filter-calendar-toggle" data-date-filter-toggle aria-label="Открыть календарь" title="Открыть календарь"><i class="bi bi-calendar3" aria-hidden="true"></i></button>
+                    </div>
                 </div>
                 <div class="col-lg-2 col-md-4">
-                    <label class="form-label" for="time-filter-created-before">Создано до</label>
-                    <input type="date" class="form-control" id="time-filter-created-before" onchange="applyTimeFilters()">
+                    <label class="form-label" for="time-filter-period-to-display">Время по</label>
+                    <div class="date-filter-control" data-date-filter-control>
+                        <input type="text" class="form-control date-filter-display" id="time-filter-period-to-display" data-date-filter-display placeholder="дд.мм.гггг" autocomplete="off">
+                        <input type="hidden" id="time-filter-period-to" data-date-filter-value onchange="loadTaskTimeReport()">
+                        <button type="button" class="date-filter-calendar-toggle" data-date-filter-toggle aria-label="Открыть календарь" title="Открыть календарь"><i class="bi bi-calendar3" aria-hidden="true"></i></button>
+                    </div>
                 </div>
                 <div class="col-lg-2 col-md-4">
-                    <label class="form-label" for="time-filter-work-started-after">Взят в работу с</label>
-                    <input type="date" class="form-control" id="time-filter-work-started-after" onchange="applyTimeFilters()">
+                    <label class="form-label" for="time-filter-work-started-after-display">Взят в работу с</label>
+                    <div class="date-filter-control" data-date-filter-control>
+                        <input type="text" class="form-control date-filter-display" id="time-filter-work-started-after-display" data-date-filter-display placeholder="дд.мм.гггг" autocomplete="off">
+                        <input type="hidden" id="time-filter-work-started-after" data-date-filter-value onchange="applyTimeFilters()">
+                        <button type="button" class="date-filter-calendar-toggle" data-date-filter-toggle aria-label="Открыть календарь" title="Открыть календарь"><i class="bi bi-calendar3" aria-hidden="true"></i></button>
+                    </div>
                 </div>
                 <div class="col-lg-2 col-md-4">
-                    <label class="form-label" for="time-filter-work-started-before">Взят в работу до</label>
-                    <input type="date" class="form-control" id="time-filter-work-started-before" onchange="applyTimeFilters()">
+                    <label class="form-label" for="time-filter-work-started-before-display">Взят в работу до</label>
+                    <div class="date-filter-control" data-date-filter-control>
+                        <input type="text" class="form-control date-filter-display" id="time-filter-work-started-before-display" data-date-filter-display placeholder="дд.мм.гггг" autocomplete="off">
+                        <input type="hidden" id="time-filter-work-started-before" data-date-filter-value onchange="applyTimeFilters()">
+                        <button type="button" class="date-filter-calendar-toggle" data-date-filter-toggle aria-label="Открыть календарь" title="Открыть календарь"><i class="bi bi-calendar3" aria-hidden="true"></i></button>
+                    </div>
                 </div>
                 <div class="col-lg-2 col-md-4">
                     <div class="form-check pb-1">
@@ -245,6 +265,6 @@
     const IS_GLOBAL = PROJECT_ID === null;
 </script>
 <script src="/static/js/tag_filter.js?v=3"></script>
-<script src="/static/js/tasks_list.js?v=54"></script>
-<script src="/static/js/tasks_time.js?v=30"></script>
+<script src="/static/js/tasks_list.js?v=56"></script>
+<script src="/static/js/tasks_time.js?v=35"></script>
 {% endblock %}

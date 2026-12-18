@@ -1501,6 +1501,7 @@ function formatDateTimeLocal(isoString) {
 }
 
 function applyFilters() {
+    updateFilterClearButtons();
     loadKanbanBoard(PROJECT_ID);
 }
 
@@ -1508,9 +1509,9 @@ function resetFilters() {
     document.getElementById('filter-text-search').value = '';
     ['filter-priority', 'filter-assignee', 'filter-list', 'filter-tag']
         .forEach(id => clearFilterValues(id));
-    document.getElementById('filter-due-before').value = '';
-    document.getElementById('filter-created-after').value = '';
-    document.getElementById('filter-created-before').value = '';
+    ['filter-due-before', 'filter-created-after', 'filter-created-before']
+        .forEach(id => clearFilterValues(id));
+    updateFilterClearButtons();
     loadKanbanBoard(PROJECT_ID);
 }
 

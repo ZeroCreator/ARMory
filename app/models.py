@@ -240,6 +240,7 @@ class Task(Base):
     attachments = relationship("TaskAttachment", back_populates="task", cascade="all, delete-orphan", lazy="selectin", order_by="TaskAttachment.created_at.asc()")
     status_history = relationship("TaskStatusHistory", back_populates="task", cascade="all, delete-orphan", lazy="selectin", order_by="TaskStatusHistory.entered_at.asc()")
     time_sessions = relationship("TaskTimeSession", back_populates="task", cascade="all, delete-orphan", lazy="selectin", order_by="TaskTimeSession.started_at.asc()")
+    time_adjustments = relationship("TaskTimeAdjustment", back_populates="task", cascade="all, delete-orphan", lazy="selectin", order_by="TaskTimeAdjustment.created_at.asc()")
 
     @property
     def assignee_emails(self):
@@ -270,10 +271,16 @@ class Task(Base):
     def _time_for_phase(self, phase: str) -> int:
         tracked = self._tracked_time_for_phase(phase)
         if phase == "work" and self.manual_work_seconds is not None:
-            return self.manual_work_seconds + max(0, tracked - self.manual_work_session_baseline)
-        if phase == "testing" and self.manual_testing_seconds is not None:
-            return self.manual_testing_seconds + max(0, tracked - self.manual_testing_session_baseline)
-        return tracked
+            total = self.manual_work_seconds + max(0, tracked - self.manual_work_session_baseline)
+        elif phase == "testing" and self.manual_testing_seconds is not None:
+            total = self.manual_testing_seconds + max(0, tracked - self.manual_testing_session_baseline)
+        else:
+            total = tracked
+        return total + sum(
+            adjustment.seconds_delta
+            for adjustment in self.time_adjustments
+            if adjustment.phase == phase
+        )
 
     @property
     def work_seconds(self) -> int:
@@ -287,8 +294,14 @@ class Task(Base):
     def actual_seconds(self) -> int:
         if self.manual_actual_seconds is not None:
             tracked = self._tracked_time_for_phase("work") + self._tracked_time_for_phase("testing")
-            return self.manual_actual_seconds + max(0, tracked - self.manual_actual_session_baseline)
-        return self.work_seconds + self.testing_seconds
+            total = self.manual_actual_seconds + max(0, tracked - self.manual_actual_session_baseline)
+        else:
+            total = self.work_seconds + self.testing_seconds
+        return total + sum(
+            adjustment.seconds_delta
+            for adjustment in self.time_adjustments
+            if adjustment.phase == "actual"
+        )
 
     @property
     def manual_time_phase(self) -> str | None:
@@ -359,6 +372,21 @@ class TaskTimeSession(Base):
     completed = Column(Boolean, nullable=False, default=False, server_default=text("0"))
 
     task = relationship("Task", back_populates="time_sessions")
+
+
+class TaskTimeAdjustment(Base):
+    __tablename__ = "task_time_adjustments"
+    __table_args__ = (
+        Index("ix_task_time_adjustments_task_created_at", "task_id", "created_at"),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    task_id = Column(Integer, ForeignKey("tasks.id", ondelete="CASCADE"), nullable=False, index=True)
+    phase = Column(String(20), nullable=False)
+    seconds_delta = Column(Integer, nullable=False)
+    created_at = Column(DateTime, nullable=False, default=datetime.datetime.utcnow)
+
+    task = relationship("Task", back_populates="time_adjustments")
 
 
 class TaskAttachment(Base):

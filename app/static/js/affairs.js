@@ -469,7 +469,7 @@ function projectOrderKey() { return `affairs-project-order:${affairsOverview.use
 function projectCollapseKey() { return `affairs-project-collapse:${affairsOverview.user_email || 'local.user'}`; }
 function filterByProject(items, project) { return project ? items.filter(item => String(item.project_id ?? '') === project) : items; }
 function emptyAffairs(text) { return `<div class="text-center text-muted py-4">${text}</div>`; }
-function formatAffairsDate(value) { return value ? new Intl.DateTimeFormat('ru-RU', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(value)) : ''; }
+function formatAffairsDate(value) { return formatDateTimeDayMonthYear(value); }
 function escapeAffairsHtml(value) { const el = document.createElement('div'); el.textContent = value ?? ''; return el.innerHTML; }
 function showAffairsError(id, error) { document.getElementById(id).innerHTML = `<div class="alert alert-danger">${escapeAffairsHtml(error.message || 'Ошибка загрузки')}</div>`; }
 

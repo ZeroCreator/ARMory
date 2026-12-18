@@ -1,4 +1,5 @@
 const multiFilterStates = new WeakMap();
+const filterClearButtons = new WeakMap();
 
 function getFilterElement(target) {
     return typeof target === 'string' ? document.getElementById(target) : target;
@@ -28,6 +29,7 @@ function setFilterValues(target, values) {
         .map(String));
     if (select.tagName !== 'SELECT') {
         select.value = selected.values().next().value || '';
+        updateFilterClearButton(select);
         return;
     }
 
@@ -42,12 +44,20 @@ function setFilterValues(target, values) {
         });
         updateMultiFilterButton(state);
     }
+    updateFilterClearButton(select);
 }
 
 function clearFilterValues(target) {
-    setFilterValues(target, []);
     const element = getFilterElement(target);
-    if (element && element.tagName !== 'SELECT') element.value = '';
+    if (element?.hasAttribute('data-date-filter-value')) {
+        clearDateFilterControl(element, false);
+        return;
+    }
+    setFilterValues(target, []);
+    if (element && element.tagName !== 'SELECT') {
+        element.value = '';
+        updateFilterClearButton(element);
+    }
 }
 
 function appendFilterValues(params, key, target) {
@@ -199,3 +209,206 @@ document.addEventListener('keydown', event => {
 });
 
 document.querySelectorAll('[data-multi-filter]').forEach(initMultiFilter);
+
+function dateFilterIsoValue(date) {
+    const pad = value => String(value).padStart(2, '0');
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+function dateFilterDisplayValue(date) {
+    const pad = value => String(value).padStart(2, '0');
+    return `${pad(date.getDate())}.${pad(date.getMonth() + 1)}.${date.getFullYear()}`;
+}
+
+function parseDateFilterDisplay(value) {
+    const match = /^(\d{1,2})\.(\d{1,2})\.(\d{4})$/.exec((value || '').trim());
+    if (!match) return null;
+    const day = Number(match[1]);
+    const month = Number(match[2]);
+    const year = Number(match[3]);
+    const date = new Date(year, month - 1, day);
+    if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) return null;
+    return date;
+}
+
+function parseDateFilterIso(value) {
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value || '');
+    if (!match) return null;
+    const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+    if (date.getFullYear() !== Number(match[1])
+        || date.getMonth() !== Number(match[2]) - 1
+        || date.getDate() !== Number(match[3])) return null;
+    return date;
+}
+
+function clearDateFilterControl(valueInput, dispatchChange = true) {
+    const wrapper = valueInput.closest('[data-date-filter-control]');
+    const display = wrapper?.querySelector('[data-date-filter-display]');
+    valueInput.value = '';
+    if (display) {
+        display.dateFilterPicker?.setDate({ clear: true });
+        display.value = '';
+        updateFilterClearButton(display);
+    }
+    if (dispatchChange) valueInput.dispatchEvent(new Event('change', { bubbles: true }));
+}
+
+function initDateFilterControls() {
+    if (typeof Datepicker === 'undefined') return;
+    document.querySelectorAll('[data-date-filter-control]').forEach(wrapper => {
+        const display = wrapper.querySelector('[data-date-filter-display]');
+        const value = wrapper.querySelector('[data-date-filter-value]');
+        const toggle = wrapper.querySelector('[data-date-filter-toggle]');
+        if (!display || !value || display.dataset.dateFilterInitialized === 'true') return;
+
+        const picker = new Datepicker(display, {
+            language: 'ru',
+            format: 'dd.mm.yyyy',
+            todayHighlight: true,
+            autohide: true,
+            updateOnBlur: false,
+            weekStart: 1,
+            clearButton: false,
+        });
+        display.dateFilterPicker = picker;
+        let settingDateFromInput = false;
+        const initialDate = parseDateFilterIso(value.value);
+        if (initialDate) picker.setDate(initialDate);
+
+        display.addEventListener('changeDate', event => {
+            const date = event.detail?.date;
+            if (settingDateFromInput || !(date instanceof Date) || Number.isNaN(date.getTime())) return;
+            value.value = dateFilterIsoValue(date);
+            updateFilterClearButton(display);
+            value.dispatchEvent(new Event('change', { bubbles: true }));
+        });
+        display.addEventListener('change', () => {
+            const enteredValue = display.value.trim();
+            if (!enteredValue) {
+                clearDateFilterControl(value);
+                return;
+            }
+            const date = parseDateFilterDisplay(enteredValue);
+            if (!date) {
+                display.value = parseDateFilterIso(value.value)
+                    ? dateFilterDisplayValue(parseDateFilterIso(value.value))
+                    : '';
+                updateFilterClearButton(display);
+                return;
+            }
+            const isoValue = dateFilterIsoValue(date);
+            if (value.value === isoValue) {
+                display.value = dateFilterDisplayValue(date);
+                updateFilterClearButton(display);
+                return;
+            }
+            settingDateFromInput = true;
+            picker.setDate(date);
+            settingDateFromInput = false;
+            display.value = dateFilterDisplayValue(date);
+            value.value = isoValue;
+            updateFilterClearButton(display);
+            value.dispatchEvent(new Event('change', { bubbles: true }));
+        });
+        display.addEventListener('click', () => picker.show());
+        toggle?.addEventListener('click', () => picker.show());
+        display.dataset.dateFilterInitialized = 'true';
+    });
+}
+
+function getFilterClearControls() {
+    const selector = [
+        '.kanban-filter-sidebar input:not([type="hidden"]):not([type="file"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="image"]),',
+        '.kanban-filters input:not([type="hidden"]):not([type="file"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="image"]),',
+        '.kanban-filter-sidebar select[data-multi-filter],',
+        '.kanban-filters select[data-multi-filter]'
+    ].join(' ');
+    return document.querySelectorAll(selector);
+}
+
+function updateFilterClearButton(control) {
+    const button = filterClearButtons.get(control);
+    if (!button) return;
+    const hasValue = control.tagName === 'SELECT'
+        ? getFilterValues(control).length > 0
+        : control.type === 'checkbox'
+            ? control.checked
+            : Boolean(control.value);
+    button.hidden = !hasValue;
+}
+
+function updateFilterClearButtons() {
+    getFilterClearControls().forEach(updateFilterClearButton);
+}
+
+function createFilterClearButton(control) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'filter-clear-button';
+    button.setAttribute('aria-label', 'Очистить значение фильтра');
+    button.title = 'Очистить значение фильтра';
+    button.innerHTML = '<i class="bi bi-x-lg" aria-hidden="true"></i>';
+    button.addEventListener('click', () => {
+        if (control.hasAttribute('data-date-filter-display')) {
+            const valueInput = control.closest('[data-date-filter-control]')?.querySelector('[data-date-filter-value]');
+            if (valueInput) clearDateFilterControl(valueInput);
+            return;
+        }
+        if (control.tagName === 'SELECT') {
+            clearFilterValues(control);
+            control.dispatchEvent(new Event('change', { bubbles: true }));
+            return;
+        }
+
+        if (control.type === 'checkbox') {
+            control.checked = false;
+            control.dispatchEvent(new Event('change', { bubbles: true }));
+            return;
+        }
+
+        control.value = '';
+        const eventName = ['search', 'text', 'email', 'url', 'tel'].includes(control.type)
+            ? 'input'
+            : 'change';
+        control.dispatchEvent(new Event(eventName, { bubbles: true }));
+    });
+    return button;
+}
+
+function initFilterClearButtons() {
+    getFilterClearControls().forEach(control => {
+        if (control.dataset.filterClearInitialized === 'true') return;
+
+        const button = createFilterClearButton(control);
+        if (control.tagName === 'SELECT') {
+            const state = multiFilterStates.get(control);
+            if (!state) return;
+            state.wrapper.classList.add('filter-clear-enabled');
+            state.wrapper.append(button);
+        } else if (control.hasAttribute('data-date-filter-display')) {
+            const wrapper = control.closest('[data-date-filter-control]');
+            if (!wrapper) return;
+            wrapper.classList.add('filter-clear-control', 'filter-clear-date-control');
+            wrapper.append(button);
+        } else if (control.type === 'checkbox') {
+            const wrapper = control.closest('.form-check');
+            if (!wrapper) return;
+            wrapper.classList.add('filter-clear-checkbox-control');
+            wrapper.append(button);
+        } else {
+            const wrapper = document.createElement('div');
+            wrapper.className = `filter-clear-control${control.type === 'date' ? ' filter-clear-date-control' : ''}`;
+            control.parentNode.insertBefore(wrapper, control);
+            wrapper.append(control, button);
+        }
+
+        filterClearButtons.set(control, button);
+        control.addEventListener('input', () => updateFilterClearButton(control));
+        control.addEventListener('change', () => updateFilterClearButton(control));
+        updateFilterClearButton(control);
+        control.dataset.filterClearInitialized = 'true';
+    });
+}
+
+initDateFilterControls();
+initFilterClearButtons();

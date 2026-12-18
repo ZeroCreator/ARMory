@@ -32,16 +32,28 @@
         </select>
     </div>
     <div class="mb-3">
-        <label class="form-label" for="filter-due-before">Дедлайн до</label>
-        <input type="date" class="form-control" id="filter-due-before" onchange="applyFilters()">
+        <label class="form-label" for="filter-due-before-display">Дедлайн до</label>
+        <div class="date-filter-control" data-date-filter-control>
+            <input type="text" class="form-control date-filter-display" id="filter-due-before-display" data-date-filter-display placeholder="дд.мм.гггг" autocomplete="off">
+            <input type="hidden" id="filter-due-before" data-date-filter-value onchange="applyFilters()">
+            <button type="button" class="date-filter-calendar-toggle" data-date-filter-toggle aria-label="Открыть календарь" title="Открыть календарь"><i class="bi bi-calendar3" aria-hidden="true"></i></button>
+        </div>
     </div>
     <div class="mb-3">
-        <label class="form-label" for="filter-created-after">Создано с</label>
-        <input type="date" class="form-control" id="filter-created-after" onchange="applyFilters()">
+        <label class="form-label" for="filter-created-after-display">Создано с</label>
+        <div class="date-filter-control" data-date-filter-control>
+            <input type="text" class="form-control date-filter-display" id="filter-created-after-display" data-date-filter-display placeholder="дд.мм.гггг" autocomplete="off">
+            <input type="hidden" id="filter-created-after" data-date-filter-value onchange="applyFilters()">
+            <button type="button" class="date-filter-calendar-toggle" data-date-filter-toggle aria-label="Открыть календарь" title="Открыть календарь"><i class="bi bi-calendar3" aria-hidden="true"></i></button>
+        </div>
     </div>
     <div class="mb-3">
-        <label class="form-label" for="filter-created-before">Создано до</label>
-        <input type="date" class="form-control" id="filter-created-before" onchange="applyFilters()">
+        <label class="form-label" for="filter-created-before-display">Создано до</label>
+        <div class="date-filter-control" data-date-filter-control>
+            <input type="text" class="form-control date-filter-display" id="filter-created-before-display" data-date-filter-display placeholder="дд.мм.гггг" autocomplete="off">
+            <input type="hidden" id="filter-created-before" data-date-filter-value onchange="applyFilters()">
+            <button type="button" class="date-filter-calendar-toggle" data-date-filter-toggle aria-label="Открыть календарь" title="Открыть календарь"><i class="bi bi-calendar3" aria-hidden="true"></i></button>
+        </div>
     </div>
     <button class="btn btn-outline-gray kanban-reset-btn w-100" type="button" onclick="resetFilters()" title="Сбросить фильтры">
         <i class="bi bi-x-lg"></i> Сбросить
