@@ -2846,13 +2846,13 @@ footer {
     flex: 1;
     height: calc(100vh - 170px);
     max-height: calc(100vh - 170px);
-    border-top: 1px solid rgba(167, 139, 250, 0.15);
     overflow: hidden;
 }
 
 .alexandrite-sidebar {
     width: 360px;
     flex-shrink: 0;
+    border-radius: 12px 0 0 12px;
     background: linear-gradient(180deg, var(--purple-surface) 0%, var(--purple-darker) 100%);
     border-right: 1px solid rgba(167, 139, 250, 0.15);
     display: flex;
@@ -2967,9 +2967,22 @@ footer {
 
 .alexandrite-tree-title {
     font-size: 0.95rem;
+    flex: 1;
+    min-width: 0;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+}
+
+.alexandrite-tree-file-count {
+    flex: 0 0 auto;
+    margin-left: auto;
+    padding: 0 0.1rem;
+    color: var(--text-muted);
+    font-size: 0.65rem;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+    text-align: center;
 }
 
 .alexandrite-preview-pane {
@@ -2980,13 +2993,170 @@ footer {
     overflow: hidden;
     position: relative;
     min-width: 0;
+    border: 1px solid rgba(167, 139, 250, 0.18);
+    border-radius: 0 12px 12px 0;
+    background: var(--purple-surface);
 }
 
 .alexandrite-preview-topbar {
     position: absolute;
     top: 1.5rem;
+    left: 1.5rem;
     right: 1.5rem;
     z-index: 10;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.75rem;
+}
+
+.alexandrite-search-form {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    width: auto;
+    min-width: 0;
+}
+
+.alexandrite-search-form .form-control {
+    flex: 1 1 0;
+    min-width: 0;
+    padding-right: 2rem;
+    background-color: var(--purple-darker);
+    color: var(--sand-base);
+    border-color: rgba(167, 139, 250, 0.35);
+}
+
+.alexandrite-search-form button {
+    flex: 0 0 auto;
+}
+
+.alexandrite-search-form .alexandrite-search-clear {
+    position: absolute;
+    z-index: 1;
+    right: 2.1rem;
+    display: grid;
+    width: 1.5rem;
+    height: 1.5rem;
+    padding: 0;
+    place-items: center;
+    border: 0;
+    background: transparent;
+    color: var(--text-muted);
+    cursor: pointer;
+}
+
+.alexandrite-search-form .alexandrite-search-clear[hidden] {
+    display: none;
+}
+
+.alexandrite-search-form .alexandrite-search-clear:hover {
+    color: var(--sand-base);
+}
+
+.alexandrite-search-form input[type="search"]::-webkit-search-cancel-button {
+    display: none;
+    -webkit-appearance: none;
+    appearance: none;
+}
+
+.alexandrite-search-results {
+    position: absolute;
+    inset: 5rem 1.5rem 1.5rem;
+    z-index: 1;
+    overflow: auto;
+    border-radius: 12px;
+}
+
+.alexandrite-search-results-list-pane {
+    min-width: 0;
+}
+
+.alexandrite-search-folder {
+    padding: 0.35rem 0.5rem 0.1rem;
+    color: var(--text-muted);
+    font-size: 0.82rem;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.alexandrite-search-count {
+    display: block;
+    min-height: 1.2rem;
+    margin-bottom: 0.5rem;
+    color: var(--text-muted);
+    text-align: right;
+}
+
+.alexandrite-search-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+}
+
+.alexandrite-search-group {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+}
+
+.alexandrite-search-result {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    padding: 0.65rem 0.8rem;
+    border: 1px solid rgba(167, 139, 250, 0.2);
+    border-radius: 8px;
+    background: var(--purple-darker);
+    color: var(--sand-base);
+    text-align: left;
+}
+
+.alexandrite-search-result:hover {
+    border-color: rgba(167, 139, 250, 0.55);
+    background: rgba(167, 139, 250, 0.12);
+}
+
+.alexandrite-search-result-path {
+    overflow: hidden;
+    color: var(--text-muted);
+    font-size: 0.8rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.alexandrite-search-result-name {
+    font-weight: 600;
+}
+
+.alexandrite-preview-pane.alexandrite-search-preview-active {
+    display: grid;
+    grid-template-columns: minmax(220px, 32%) minmax(0, 1fr);
+    grid-template-rows: 3.5rem minmax(0, 1fr);
+    gap: 0.75rem;
+}
+
+.alexandrite-preview-pane.alexandrite-search-preview-active .alexandrite-preview-topbar {
+    position: static;
+    grid-column: 1 / -1;
+    grid-row: 1;
+}
+
+.alexandrite-preview-pane.alexandrite-search-preview-active .alexandrite-search-results {
+    position: static;
+    grid-column: 1;
+    grid-row: 2;
+    min-height: 0;
+    overflow: auto;
+}
+
+.alexandrite-preview-pane.alexandrite-search-preview-active .alexandrite-preview {
+    position: static;
+    grid-column: 2;
+    grid-row: 2;
+    min-height: 0;
+    overflow: hidden;
 }
 
 .alexandrite-preview-pane .empty-state {
@@ -2998,7 +3168,7 @@ footer {
 
 .alexandrite-preview {
     position: absolute;
-    inset: 1.5rem;
+    inset: 5rem 1.5rem 1.5rem;
     display: flex;
     flex-direction: column;
 }
@@ -3023,12 +3193,14 @@ footer {
     font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
     font-size: 0.95rem;
     line-height: 1.6;
-    margin: 0 auto;
+    margin: 0;
     min-height: 100%;
     white-space: pre-wrap;
     word-break: break-word;
-    max-width: 900px;
+    max-width: none;
     width: 100%;
+    box-sizing: border-box;
+    align-self: stretch;
 }
 
 .alexandrite-image-preview {
@@ -3138,9 +3310,11 @@ footer {
 .alexandrite-markdown {
     color: var(--sand-base);
     line-height: 1.7;
-    max-width: 900px;
+    max-width: none;
     width: 100%;
-    margin: 0 auto;
+    margin: 0;
+    box-sizing: border-box;
+    align-self: stretch;
 }
 
 .alexandrite-markdown h1,
@@ -3333,6 +3507,42 @@ footer {
 
 .alexandrite-layout.alexandrite-day .alexandrite-preview-pane {
     background: var(--sand-light);
+    border-color: var(--sand-darker);
+}
+
+.alexandrite-layout.alexandrite-day .alexandrite-search-form .form-select,
+.alexandrite-layout.alexandrite-day .alexandrite-search-form .form-control {
+    background-color: var(--sand-base);
+    color: var(--sand-text);
+    border-color: var(--sand-darker);
+}
+
+.alexandrite-layout.alexandrite-day .alexandrite-search-form .alexandrite-search-clear {
+    color: var(--sand-muted);
+}
+
+.alexandrite-layout.alexandrite-day .alexandrite-search-form .alexandrite-search-clear:hover {
+    color: var(--sand-text);
+}
+
+.alexandrite-layout.alexandrite-day .alexandrite-search-result {
+    background: var(--sand-base);
+    color: var(--sand-text);
+    border-color: var(--sand-darker);
+}
+
+.alexandrite-layout.alexandrite-day .alexandrite-search-result:hover {
+    background: var(--sand-dark);
+}
+
+.alexandrite-layout.alexandrite-day .alexandrite-search-result-path,
+.alexandrite-layout.alexandrite-day .alexandrite-search-count,
+.alexandrite-layout.alexandrite-day .alexandrite-search-folder {
+    color: var(--sand-muted);
+}
+
+.alexandrite-layout.alexandrite-day .alexandrite-tree-file-count {
+    color: var(--sand-muted);
 }
 
 .alexandrite-layout.alexandrite-day .alexandrite-preview-header {
@@ -3453,6 +3663,35 @@ footer {
         max-height: 50vh;
         border-right: none;
         border-bottom: 1px solid rgba(167, 139, 250, 0.15);
+    }
+    .alexandrite-preview-topbar {
+        top: 0.75rem;
+        left: 0.75rem;
+        right: 0.75rem;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+        gap: 0.35rem;
+    }
+    .alexandrite-search-form {
+        gap: 0.25rem;
+    }
+    .alexandrite-search-results {
+        inset: 4.5rem 0.75rem 0.75rem;
+    }
+    .alexandrite-preview {
+        inset: 4.5rem 0.75rem 0.75rem;
+    }
+    .alexandrite-preview-pane.alexandrite-search-preview-active {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: auto minmax(0, 32%) minmax(0, 1fr);
+        gap: 0.5rem;
+    }
+    .alexandrite-preview-pane.alexandrite-search-preview-active .alexandrite-search-results {
+        grid-column: 1;
+        grid-row: 2;
+    }
+    .alexandrite-preview-pane.alexandrite-search-preview-active .alexandrite-preview {
+        grid-column: 1;
+        grid-row: 3;
     }
 }
 

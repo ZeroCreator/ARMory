@@ -9,6 +9,8 @@ function isLocalhost() {
 
 let alexandriteRoot = '';
 let alexandriteSource = 'local';      // 'local' или 'yandex'
+let alexandriteSearchScopePath = '';
+let alexandriteSearchRequestId = 0;
 let alexandriteYandexPath = '';       // текущий путь на Яндекс.Диске
 let alexandriteHoverTimeout = null;
 let alexandriteBrowseCurrent = '';
@@ -21,6 +23,21 @@ let alexandriteContextFolder = null;  // целевая папка контек�
 let alexandriteContextFile = null;    // целевой файл контекстного меню
 let alexandriteOpenOnLoad = null;     // путь файла для автоматического открытия из query string
 let alexandriteDayMode = false;       // светлый режим дня
+
+function invalidateAlexandriteSearch() {
+    alexandriteSearchRequestId += 1;
+    const results = document.getElementById('alexandrite-search-results');
+    const wasVisible = results && results.style.display !== 'none';
+    if (results) results.style.display = 'none';
+    document.querySelector('.alexandrite-preview-pane')?.classList.remove('alexandrite-search-preview-active');
+    if (wasVisible) {
+        document.getElementById('alexandrite-preview').style.display = alexandriteCurrentFile ? 'block' : 'none';
+        document.getElementById('alexandrite-empty').style.display = alexandriteCurrentFile ? 'none' : 'flex';
+    }
+    document.querySelectorAll('.alexandrite-search-form button[type="submit"]').forEach(button => {
+        button.disabled = false;
+    });
+}
 
 async function loadAlexandriteRoots() {
     try {
@@ -40,6 +57,8 @@ async function setAlexandriteRoot(forcedRoot) {
     if (!root) return;
 
     alexandriteRoot = root;
+    alexandriteSearchScopePath = '';
+    invalidateAlexandriteSearch();
     localStorage.setItem('alexandrite_root', root);
     document.getElementById('alexandrite-current-root').textContent = root;
 
@@ -53,6 +72,8 @@ async function setAlexandriteRoot(forcedRoot) {
 function setAlexandriteSource(source) {
     if (source !== 'local' && source !== 'yandex') return;
     alexandriteSource = source;
+    alexandriteSearchScopePath = '';
+    invalidateAlexandriteSearch();
     localStorage.setItem('alexandrite_source', source);
 
     document.querySelectorAll('#alexandrite-source-selector button').forEach(btn => {
@@ -63,13 +84,19 @@ function setAlexandriteSource(source) {
         document.getElementById('alexandrite-create-file-btn'),
         document.getElementById('alexandrite-create-folder-btn'),
         document.getElementById('alexandrite-choose-root-btn'),
+        document.getElementById('alexandrite-search-name-form'),
+        document.getElementById('alexandrite-search-content-form'),
     ];
     localOnlyButtons.forEach(btn => {
-        if (btn) btn.style.display = source === 'local' ? '' : 'none';
+        if (!btn) return;
+        btn.style.display = source === 'local'
+            ? (btn.classList.contains('alexandrite-search-form') ? 'flex' : '')
+            : 'none';
     });
 
     document.getElementById('alexandrite-preview').style.display = 'none';
     document.getElementById('alexandrite-empty').style.display = 'flex';
+    document.getElementById('alexandrite-search-results').style.display = 'none';
     alexandriteCurrentFile = null;
     alexandriteCurrentContent = '';
 
@@ -98,10 +125,13 @@ async function loadAlexandriteTree() {
         container.innerHTML = `<div class="text-muted small text-center py-3">Выберите папку</div>`;
         return;
     }
+    alexandriteSearchScopePath = '';
+    invalidateAlexandriteSearch();
     container.innerHTML = `<div class="text-muted small text-center py-3">Загрузка...</div>`;
     try {
         const data = await api(`${API_BASE}/alexandrite/tree?root=${encodeURIComponent(alexandriteRoot)}`);
         alexandriteRoot = data.root; // нормализованный путь
+        localStorage.setItem('alexandrite_root', data.root);
         document.getElementById('alexandrite-current-root').textContent = data.root;
         renderAlexandriteTree(data.tree, container, 0, false);
     } catch (e) {
@@ -129,22 +159,26 @@ function renderAlexandriteTree(items, container, level = 0, isYandex = false) {
         const isDir = item.type === 'directory';
         const hasChildren = isDir && item.children && item.children.length > 0;
         const lazyYandexDir = isYandex && isDir;
+        const lazyLocalDir = !isYandex && isDir;
         const icon = isDir
-            ? ((hasChildren || lazyYandexDir) ? 'bi-folder-fill' : 'bi-folder')
+            ? ((hasChildren || lazyYandexDir || lazyLocalDir) ? 'bi-folder-fill' : 'bi-folder')
             : getFileIcon(item.name);
 
         li.innerHTML = `
             <div class="alexandrite-tree-row" style="padding-left: ${level * 16}px">
-                ${isDir ? `<i class="bi bi-chevron-right alexandrite-tree-toggle ${(hasChildren || lazyYandexDir) ? '' : 'invisible'}"></i>` : '<span class="alexandrite-tree-spacer"></span>'}
+                ${isDir ? `<i class="bi bi-chevron-right alexandrite-tree-toggle ${(hasChildren || lazyYandexDir || lazyLocalDir) ? '' : 'invisible'}"></i>` : '<span class="alexandrite-tree-spacer"></span>'}
                 <i class="bi ${icon} alexandrite-tree-icon"></i>
                 <span class="alexandrite-tree-title">${escapeHtml(item.name)}</span>
             </div>
         `;
 
         const row = li.querySelector('.alexandrite-tree-row');
+        if (isDir && Number.isInteger(item.file_count) && item.file_count > 0) {
+            setAlexandriteFolderFileCount(li, item.file_count, true);
+        }
 
         if (isDir) {
-            if (lazyYandexDir) {
+            if (lazyYandexDir || lazyLocalDir) {
                 li.dataset.loaded = 'false';
             }
             row.addEventListener('click', (e) => {
@@ -153,8 +187,19 @@ function renderAlexandriteTree(items, container, level = 0, isYandex = false) {
                 }
                 if (lazyYandexDir && li.dataset.loaded === 'false' && !li.classList.contains('expanded')) {
                     loadAlexandriteYandexFolder(item.path, li, level + 1);
+                } else if (lazyLocalDir && li.dataset.loaded === 'false' && !li.classList.contains('expanded')) {
+                    setAlexandriteSearchScope(item.path);
+                    loadAlexandriteLocalFolder(item.path, li, level + 1);
                 } else {
                     li.classList.toggle('expanded');
+                    if (lazyLocalDir && li.classList.contains('expanded')) {
+                        setAlexandriteSearchScope(item.path);
+                    } else if (
+                        lazyLocalDir &&
+                        (alexandriteSearchScopePath === item.path || alexandriteSearchScopePath.startsWith(item.path + '/'))
+                    ) {
+                        setAlexandriteSearchScope(getAlexandriteExpandedParentPath(li));
+                    }
                 }
             });
             if (!isYandex) {
@@ -201,10 +246,61 @@ function renderAlexandriteTree(items, container, level = 0, isYandex = false) {
 
     container.innerHTML = '';
     container.appendChild(ul);
+    updateAlexandriteSearchScopeHighlight();
 
     if (alexandriteOpenOnLoad && level === 0 && !isYandex) {
         revealAndOpenAlexandriteFile(alexandriteOpenOnLoad);
     }
+}
+
+function getAlexandriteExpandedParentPath(item) {
+    let parent = item.parentElement?.closest('.alexandrite-tree-item');
+    while (parent) {
+        if (parent.dataset.type === 'directory' && parent.classList.contains('expanded')) {
+            return parent.dataset.path;
+        }
+        parent = parent.parentElement?.closest('.alexandrite-tree-item');
+    }
+    return '';
+}
+
+function setAlexandriteSearchScope(path) {
+    const nextPath = path || '';
+    updateAlexandriteSearchScopeHighlight(nextPath);
+    if (alexandriteSearchScopePath === nextPath) return;
+    alexandriteSearchScopePath = nextPath;
+    invalidateAlexandriteSearch();
+}
+
+function updateAlexandriteSearchScopeHighlight(path = alexandriteSearchScopePath) {
+    document.querySelectorAll('#alexandrite-tree .alexandrite-tree-item[data-type="directory"]').forEach(item => {
+        item.querySelector(':scope > .alexandrite-tree-row')?.classList.toggle('active', Boolean(path) && item.dataset.path === path);
+    });
+}
+
+function setAlexandriteFolderFileCount(folderItem, fileCount, isTerminal) {
+    const row = folderItem.querySelector(':scope > .alexandrite-tree-row');
+    let count = row.querySelector('.alexandrite-tree-file-count');
+    if (!isTerminal || fileCount < 1) {
+        count?.remove();
+        return;
+    }
+
+    if (!count) {
+        count = document.createElement('span');
+        count.className = 'alexandrite-tree-file-count';
+        row.appendChild(count);
+    }
+    count.textContent = String(fileCount);
+}
+
+function updateAlexandriteFolderFileCount(folderItem) {
+    const children = folderItem.querySelector(':scope > .alexandrite-tree-children-wrap > ul');
+    if (!children) return;
+    const items = Array.from(children.children);
+    const fileCount = items.filter(item => item.dataset.type === 'file').length;
+    const isTerminal = !items.some(item => item.dataset.type === 'directory');
+    setAlexandriteFolderFileCount(folderItem, fileCount, isTerminal);
 }
 
 async function loadAlexandriteYandexFolder(path, li, level) {
@@ -223,40 +319,183 @@ async function loadAlexandriteYandexFolder(path, li, level) {
     }
 }
 
-function revealAndOpenAlexandriteFile(path) {
-    if (!path) return;
-
-    // Сначала ищем точное совпадение по data-path
-    let selector = `.alexandrite-tree-item[data-type="file"]`;
-    let exactItem = null;
-    try {
-        exactItem = document.querySelector(`${selector}[data-path="${CSS.escape(path)}"]`);
-    } catch (e) {
-        // Fallback для старых браузеров без CSS.escape
-        const escaped = path.replace(/"/g, '\\"');
-        exactItem = document.querySelector(`${selector}[data-path="${escaped}"]`);
+async function loadAlexandriteLocalFolder(path, li, level) {
+    let childrenContainer = li.querySelector(':scope > .alexandrite-tree-children-wrap');
+    if (!childrenContainer) {
+        childrenContainer = document.createElement('div');
+        childrenContainer.className = 'alexandrite-tree-children-wrap';
+        li.appendChild(childrenContainer);
     }
 
-    if (exactItem) {
-        revealAlexandriteTreeItem(exactItem);
-        previewAlexandriteFile(path);
-        alexandriteOpenOnLoad = null;
+    const loading = document.createElement('div');
+    loading.className = 'text-muted small py-1';
+    loading.style.paddingLeft = (level * 16) + 'px';
+    loading.textContent = 'Загрузка...';
+    childrenContainer.replaceChildren(loading);
+    li.dataset.loaded = 'loading';
+    li.classList.add('expanded');
+
+    try {
+        const query = new URLSearchParams({ root: alexandriteRoot, path });
+        const data = await api(API_BASE + '/alexandrite/tree?' + query.toString());
+        li.dataset.loaded = 'true';
+        renderAlexandriteTree(data.tree, childrenContainer, level, false);
+        updateAlexandriteFolderFileCount(li);
+        if (!data.tree.length) {
+            li.querySelector('.alexandrite-tree-toggle')?.classList.add('invisible');
+        }
+    } catch (e) {
+        li.dataset.loaded = 'false';
+        const error = document.createElement('div');
+        error.className = 'alert alert-danger small m-1';
+        error.style.paddingLeft = (level * 16) + 'px';
+        error.textContent = 'Ошибка: ' + e.message;
+        childrenContainer.replaceChildren(error);
+    }
+}
+
+function renderAlexandriteSearchResults(results) {
+    const count = document.getElementById('alexandrite-search-count');
+    const list = document.getElementById('alexandrite-search-list');
+    count.textContent = String(results.length);
+    list.replaceChildren();
+
+    const groups = new Map();
+    results.forEach(result => {
+        const separator = result.path.lastIndexOf('/');
+        const folder = separator === -1 ? '/' : (result.path.slice(0, separator) || '/');
+        if (!groups.has(folder)) groups.set(folder, []);
+        groups.get(folder).push(result);
+    });
+
+    groups.forEach((folderResults, folder) => {
+        const group = document.createElement('section');
+        group.className = 'alexandrite-search-group';
+
+        const heading = document.createElement('div');
+        heading.className = 'alexandrite-search-folder';
+        heading.textContent = folder;
+        group.appendChild(heading);
+
+        folderResults.forEach(result => {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'alexandrite-search-result';
+
+            const name = document.createElement('span');
+            name.className = 'alexandrite-search-result-name';
+            name.textContent = result.name;
+
+            button.appendChild(name);
+            button.addEventListener('click', () => {
+                document.getElementById('alexandrite-search-results').style.display = 'block';
+                document.getElementById('alexandrite-empty').style.display = 'none';
+                document.querySelector('.alexandrite-preview-pane')?.classList.add('alexandrite-search-preview-active');
+                previewAlexandriteFile(result.path);
+            });
+            group.appendChild(button);
+        });
+        list.appendChild(group);
+    });
+}
+
+async function searchAlexandriteFiles(mode, input) {
+    const query = input.value.trim();
+    const resultsContainer = document.getElementById('alexandrite-search-results');
+    const list = document.getElementById('alexandrite-search-list');
+
+    if (!query || !alexandriteRoot || alexandriteSource !== 'local') {
+        invalidateAlexandriteSearch();
         return;
     }
 
-    // Если точного совпадения нет — ищем по имени файла
-    const basename = path.split('/').pop();
-    const items = document.querySelectorAll(selector);
-    for (const item of items) {
-        if (item.dataset.path && item.dataset.path.split('/').pop() === basename) {
-            revealAlexandriteTreeItem(item);
-            previewAlexandriteFile(item.dataset.path);
-            alexandriteOpenOnLoad = null;
-            return;
-        }
+    const requestId = ++alexandriteSearchRequestId;
+    const params = new URLSearchParams({
+        root: alexandriteRoot,
+        query,
+        mode,
+    });
+    if (alexandriteSearchScopePath) {
+        params.set('path', alexandriteSearchScopePath);
     }
 
-    console.warn('Alexandrite: файл не найден в дереве', path);
+    document.querySelectorAll('.alexandrite-search-form button[type="submit"]').forEach(button => {
+        button.disabled = true;
+    });
+    document.querySelector('.alexandrite-preview-pane')?.classList.remove('alexandrite-search-preview-active');
+    document.getElementById('alexandrite-empty').style.display = 'none';
+    document.getElementById('alexandrite-preview').style.display = 'none';
+    resultsContainer.style.display = 'block';
+    document.getElementById('alexandrite-search-count').textContent = '';
+    list.innerHTML = '<div class="text-muted small py-2">Загрузка...</div>';
+
+    try {
+        const data = await api(API_BASE + '/alexandrite/search?' + params.toString());
+        if (requestId !== alexandriteSearchRequestId) return;
+        renderAlexandriteSearchResults(data.results);
+    } catch (e) {
+        if (requestId !== alexandriteSearchRequestId) return;
+        const error = document.createElement('div');
+        error.className = 'alert alert-danger small m-1';
+        error.textContent = 'Ошибка загрузки: ' + e.message;
+        list.replaceChildren(error);
+    } finally {
+        if (requestId === alexandriteSearchRequestId) {
+            document.querySelectorAll('.alexandrite-search-form button[type="submit"]').forEach(button => {
+                button.disabled = false;
+            });
+        }
+    }
+}
+
+async function revealAndOpenAlexandriteFile(path) {
+    if (!path) return;
+
+    const rootPath = alexandriteRoot.endsWith('/') ? alexandriteRoot.slice(0, -1) : alexandriteRoot;
+    const rootPrefix = rootPath ? rootPath + '/' : '';
+    const relativeFilePath = rootPrefix && path.startsWith(rootPrefix)
+        ? path.slice(rootPrefix.length)
+        : path;
+    const segments = relativeFilePath.split('/').filter(segment => segment && segment !== '.');
+    let container = document.getElementById('alexandrite-tree');
+    let relativePath = '';
+    let fileItem = null;
+
+    for (let index = 0; index < segments.length; index += 1) {
+        relativePath = relativePath ? relativePath + '/' + segments[index] : segments[index];
+        const type = index === segments.length - 1 ? 'file' : 'directory';
+        const selector = '.alexandrite-tree-item[data-type="' + type + '"]';
+        const item = Array.from(container.querySelectorAll(selector))
+            .find(candidate => candidate.dataset.path === relativePath);
+
+        if (!item) break;
+        if (type === 'file') {
+            fileItem = item;
+            break;
+        }
+
+        item.classList.add('expanded');
+        setAlexandriteSearchScope(item.dataset.path);
+        if (item.dataset.loaded === 'false') {
+            await loadAlexandriteLocalFolder(item.dataset.path, item, index + 1);
+        }
+        container = item.querySelector(':scope > .alexandrite-tree-children-wrap');
+        if (!container) break;
+    }
+
+    if (!fileItem) {
+        const basename = segments[segments.length - 1];
+        fileItem = Array.from(document.querySelectorAll('.alexandrite-tree-item[data-type="file"]'))
+            .find(item => item.dataset.path.split('/').pop() === basename);
+    }
+
+    if (fileItem) {
+        revealAlexandriteTreeItem(fileItem);
+        previewAlexandriteFile(fileItem.dataset.path);
+    } else {
+        console.warn('Alexandrite: файл не найден в дереве', path);
+    }
+
     alexandriteOpenOnLoad = null;
 }
 
@@ -724,7 +963,11 @@ function removeAlexandriteTreeItem(itemPath, itemType) {
         if (el.dataset.path === itemPath) item = el;
     });
     if (item) {
+        const parentFolder = itemType === 'file'
+            ? item.closest('.alexandrite-tree-children-wrap')?.closest('.alexandrite-tree-item')
+            : null;
         item.remove();
+        if (parentFolder) updateAlexandriteFolderFileCount(parentFolder);
         expandAlexandritePaths(expanded);
     } else {
         loadAlexandriteTree().then(() => expandAlexandritePaths(expanded));
@@ -839,8 +1082,8 @@ async function loadAlexandriteBrowse(path) {
             const selectBtn = document.createElement('button');
             selectBtn.type = 'button';
             selectBtn.className = 'btn btn-sm btn-outline-primary';
-            selectBtn.textContent = 'Выбрать';
-            selectBtn.addEventListener('click', () => selectAlexandriteBrowseDir(item.path));
+            selectBtn.textContent = 'Подпапки';
+            selectBtn.addEventListener('click', () => enterAlexandriteBrowseDir(item.path));
 
             li.appendChild(nameSpan);
             li.appendChild(selectBtn);
@@ -856,10 +1099,6 @@ async function loadAlexandriteBrowse(path) {
 
 function enterAlexandriteBrowseDir(path) {
     loadAlexandriteBrowse(path);
-}
-
-function selectAlexandriteBrowseDir(path) {
-    setAlexandriteRoot(path);
 }
 
 function selectAlexandriteBrowseCurrent() {
@@ -929,6 +1168,34 @@ function toggleAlexandriteTheme() {
 
 document.addEventListener('DOMContentLoaded', () => {
     if (document.getElementById('alexandrite-tree')) {
+        [
+            ['alexandrite-search-name-form', 'name', 'alexandrite-search-name-input'],
+            ['alexandrite-search-content-form', 'content', 'alexandrite-search-content-input'],
+        ].forEach(([formId, mode, inputId]) => {
+            const form = document.getElementById(formId);
+            const input = document.getElementById(inputId);
+            if (!form || !input) return;
+            const clearButton = form.querySelector('.alexandrite-search-clear');
+            const updateClearButton = () => {
+                if (clearButton) clearButton.hidden = !input.value;
+            };
+            input.addEventListener('input', () => {
+                updateClearButton();
+                if (!input.value.trim()) invalidateAlexandriteSearch();
+            });
+            clearButton?.addEventListener('click', () => {
+                input.value = '';
+                updateClearButton();
+                invalidateAlexandriteSearch();
+                input.focus();
+            });
+            updateClearButton();
+            form.addEventListener('submit', event => {
+                event.preventDefault();
+                searchAlexandriteFiles(mode, input);
+            });
+        });
+
         const savedDayMode = localStorage.getItem('alexandrite_day_mode');
         if (savedDayMode === '1') {
             alexandriteDayMode = true;
@@ -953,6 +1220,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (rootParam) {
                 // Внешняя ссылка на конкретную папку (например, из хранилища проекта)
                 alexandriteRoot = rootParam;
+                localStorage.setItem('alexandrite_root', rootParam);
                 document.getElementById('alexandrite-current-root').textContent = rootParam;
                 loadAlexandriteTree();
             } else {
@@ -961,8 +1229,9 @@ document.addEventListener('DOMContentLoaded', () => {
                     alexandriteRoot = saved;
                     document.getElementById('alexandrite-current-root').textContent = saved;
                     loadAlexandriteTree();
+                } else {
+                    loadAlexandriteRoots();
                 }
-                loadAlexandriteRoots();
             }
         }
 

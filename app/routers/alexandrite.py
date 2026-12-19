@@ -11,7 +11,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 from starlette.background import BackgroundTask
-from typing import List, Optional
+from typing import Iterator, List, Literal, Optional
 
 from app.config import get_settings, Settings
 from app.yandex_disk import YandexDiskError, YandexDiskStorage
@@ -51,8 +51,45 @@ def _resolve_file_path(root_path: Path, path: str) -> Path:
     return file_path
 
 
+def _resolve_directory_path(root_path: Path, path: str) -> Path:
+    """Проверить и вернуть путь каталога внутри корневой папки."""
+    try:
+        directory_path = (root_path / path).resolve()
+        directory_path.relative_to(root_path)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid directory path")
+
+    if not directory_path.exists():
+        raise HTTPException(status_code=404, detail="Directory not found")
+    if not directory_path.is_dir():
+        raise HTTPException(status_code=400, detail="Path is not a directory")
+    return directory_path
+
+
 def _is_hidden(name: str) -> bool:
     return name.startswith(".")
+
+
+def _terminal_directory_file_count(path: Path) -> Optional[int]:
+    """Вернуть число собственных файлов конечного каталога, если они есть."""
+    file_count = 0
+    try:
+        with os.scandir(path) as entries:
+            for entry in entries:
+                if _is_hidden(entry.name):
+                    continue
+                try:
+                    if entry.is_symlink():
+                        continue
+                    if entry.is_dir(follow_symlinks=False):
+                        return None
+                    if entry.is_file(follow_symlinks=False):
+                        file_count += 1
+                except OSError as exc:
+                    raise HTTPException(status_code=500, detail="Could not inspect directory entry") from exc
+    except PermissionError:
+        return None
+    return file_count or None
 
 
 def _get_gui_env() -> dict[str, str]:
@@ -122,7 +159,7 @@ def _get_gui_env() -> dict[str, str]:
 
 
 def _build_tree(path: Path, relative: str = "") -> List[dict]:
-    """Рекурсивно построить дерево файлов и папок."""
+    """Вернуть непосредственное содержимое каталога."""
     try:
         entries = list(path.iterdir())
     except PermissionError:
@@ -135,13 +172,16 @@ def _build_tree(path: Path, relative: str = "") -> List[dict]:
             continue
         rel = f"{relative}/{entry.name}" if relative else entry.name
         if entry.is_dir():
-            children = _build_tree(entry, rel)
-            dirs.append({
+            directory = {
                 "name": entry.name,
                 "path": rel,
                 "type": "directory",
-                "children": children,
-            })
+            }
+            if not entry.is_symlink():
+                file_count = _terminal_directory_file_count(entry)
+                if file_count is not None:
+                    directory["file_count"] = file_count
+            dirs.append(directory)
         elif entry.is_file():
             files.append({
                 "name": entry.name,
@@ -153,6 +193,52 @@ def _build_tree(path: Path, relative: str = "") -> List[dict]:
     dirs.sort(key=lambda x: x["name"].lower())
     files.sort(key=lambda x: x["name"].lower())
     return dirs + files
+
+
+def _iter_search_files(path: Path, relative: str) -> Iterator[tuple[Path, str]]:
+    """Перебирать файлы выбранной области, не переходя по скрытым папкам и ссылкам."""
+    directories = [(path, relative)]
+    while directories:
+        current_path, current_relative = directories.pop()
+        try:
+            with os.scandir(current_path) as entries:
+                children = sorted(entries, key=lambda entry: entry.name.casefold(), reverse=True)
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail="Directory is not accessible") from exc
+
+        for entry in children:
+            if _is_hidden(entry.name):
+                continue
+            child_relative = f"{current_relative}/{entry.name}" if current_relative else entry.name
+            try:
+                if entry.is_symlink():
+                    continue
+                if entry.is_dir(follow_symlinks=False):
+                    directories.append((Path(entry.path), child_relative))
+                elif entry.is_file(follow_symlinks=False):
+                    yield Path(entry.path), child_relative
+            except OSError as exc:
+                raise HTTPException(status_code=500, detail="Could not inspect directory entry") from exc
+
+
+def _contains_text(path: Path, query: str) -> bool:
+    """Проверить наличие текста в UTF-8-файле поточным чтением."""
+    needle = query.casefold()
+    overlap_length = max(len(needle) * 3, 1)
+    remainder = ""
+
+    try:
+        with path.open("r", encoding="utf-8") as file:
+            while chunk := file.read(8192):
+                content = remainder + chunk
+                if needle in content.casefold():
+                    return True
+                remainder = content[-overlap_length:]
+    except UnicodeDecodeError:
+        return False
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail="File is not accessible") from exc
+    return False
 
 
 @router.get("/roots")
@@ -184,7 +270,7 @@ async def list_roots(settings: Settings = Depends(get_settings)):
 
 
 @router.get("/browse")
-async def browse_directories(
+def browse_directories(
     path: Optional[str] = Query(None),
     settings: Settings = Depends(get_settings),
 ):
@@ -230,15 +316,64 @@ async def browse_directories(
 
 
 @router.get("/tree")
-async def get_tree(
+def get_tree(
     root: Optional[str] = Query(None),
+    path: str = Query(""),
     settings: Settings = Depends(get_settings),
 ):
     root_path = _resolve_root(root, settings)
-    tree = _build_tree(root_path)
+    directory_path = _resolve_directory_path(root_path, path)
+    relative_path = directory_path.relative_to(root_path).as_posix()
+    if relative_path == ".":
+        relative_path = ""
+    tree = _build_tree(directory_path, relative_path)
     return {
         "root": str(root_path),
         "tree": tree,
+    }
+
+
+@router.get("/search")
+def search_files(
+    query: str = Query(..., min_length=1, max_length=256),
+    mode: Literal["name", "content"] = Query("name"),
+    root: Optional[str] = Query(None),
+    path: str = Query(""),
+    settings: Settings = Depends(get_settings),
+):
+    root_path = _resolve_root(root, settings)
+    scope_path = _resolve_directory_path(root_path, path)
+    relative_scope = scope_path.relative_to(root_path).as_posix()
+    if relative_scope == ".":
+        relative_scope = ""
+
+    needle = query.casefold()
+    results = []
+    for file_path, relative_path in _iter_search_files(scope_path, relative_scope):
+        if mode == "name":
+            matched = needle in file_path.name.casefold()
+        else:
+            mime_type, _ = mimetypes.guess_type(str(file_path))
+            is_text_file = file_path.suffix.lower() in TEXT_EXTENSIONS or (
+                mime_type is not None and mime_type.startswith("text/")
+            )
+            matched = is_text_file and _contains_text(file_path, query)
+
+        if matched:
+            results.append({
+                "name": file_path.name,
+                "path": relative_path,
+                "type": "file",
+            })
+
+    results.sort(key=lambda item: item["path"].casefold())
+    return {
+        "root": str(root_path),
+        "path": relative_scope,
+        "query": query,
+        "mode": mode,
+        "count": len(results),
+        "results": results,
     }
 
 

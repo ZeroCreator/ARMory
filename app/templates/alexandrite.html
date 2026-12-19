@@ -55,9 +55,33 @@
 
     <main class="alexandrite-preview-pane">
         <div class="alexandrite-preview-topbar">
+            <form id="alexandrite-search-name-form" class="alexandrite-search-form">
+                <input type="search" class="form-control form-control-sm" id="alexandrite-search-name-input" aria-label="Поиск по названию файла" placeholder="По названию файла" autocomplete="off">
+                <button type="button" class="alexandrite-search-clear" aria-label="Очистить поле поиска" title="Очистить поле поиска" hidden>
+                    <i class="bi bi-x-lg"></i>
+                </button>
+                <button type="submit" class="btn btn-sm btn-outline-primary" title="Поиск по названию файла" aria-label="Поиск по названию файла">
+                    <i class="bi bi-search"></i>
+                </button>
+            </form>
+            <form id="alexandrite-search-content-form" class="alexandrite-search-form">
+                <input type="search" class="form-control form-control-sm" id="alexandrite-search-content-input" aria-label="Поиск по тексту" placeholder="По тексту" autocomplete="off">
+                <button type="button" class="alexandrite-search-clear" aria-label="Очистить поле поиска" title="Очистить поле поиска" hidden>
+                    <i class="bi bi-x-lg"></i>
+                </button>
+                <button type="submit" class="btn btn-sm btn-outline-primary" title="Поиск по тексту" aria-label="Поиск по тексту">
+                    <i class="bi bi-search"></i>
+                </button>
+            </form>
             <button type="button" class="btn btn-sm btn-outline-warning" id="alexandrite-theme-btn" onclick="toggleAlexandriteTheme()" title="Переключить тему">
                 <i class="bi bi-sun" id="alexandrite-theme-icon"></i>
             </button>
+        </div>
+        <div id="alexandrite-search-results" class="alexandrite-search-results" style="display:none;" aria-live="polite">
+            <div class="alexandrite-search-results-list-pane">
+                <span id="alexandrite-search-count" class="alexandrite-search-count" aria-label="Результаты поиска"></span>
+                <div id="alexandrite-search-list" class="alexandrite-search-list"></div>
+            </div>
         </div>
         <div id="alexandrite-empty" class="empty-state">
             <i class="bi bi-gem"></i>
@@ -176,5 +200,5 @@
 
 {% block extra_js %}
 <script src="/static/vendor/marked-15.0.7/marked.min.js"></script>
-<script src="/static/js/alexandrite.js?v=16"></script>
+<script src="/static/js/alexandrite.js?v=20"></script>
 {% endblock %}
