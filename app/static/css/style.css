@@ -1343,6 +1343,87 @@ footer {
     min-height: 0;
 }
 
+body.tasks-list-page,
+body.task-time-page {
+    height: 100vh;
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+}
+
+body.tasks-list-page .app-layout,
+body.task-time-page .app-layout {
+    flex: 1 1 0;
+    min-height: 0;
+    overflow: hidden;
+}
+
+body.tasks-list-page .app-layout > main,
+body.task-time-page .app-layout > main {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
+}
+
+.tasks-list-page-shell,
+.task-time-page-shell {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
+}
+
+.tasks-list-page-fixed,
+.task-time-page-fixed {
+    flex: 0 0 auto;
+}
+
+.tasks-list-page-content,
+.task-time-page-list {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
+}
+
+body.tasks-list-page #tasks-table-view {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
+}
+
+body.tasks-list-page #tasks-table-wrapper,
+body.task-time-page #task-time-table-scroll {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: auto;
+}
+
+body.tasks-list-page #gantt-view {
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
+}
+
+body.tasks-list-page #gantt-wrapper {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+}
+
+body.task-time-page .task-time-pagination {
+    flex: 0 0 auto;
+    margin: 0.75rem 0 0;
+}
+
+body.task-time-page #task-time-table thead th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+}
+
 #toast-container,
 .toast-container {
     position: fixed !important;

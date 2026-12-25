@@ -7,12 +7,12 @@
     <link href="/static/vendor/bootstrap-5.3.3/css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="/static/vendor/bootstrap-icons-1.11.3/font/bootstrap-icons.min.css">
     <link rel="stylesheet" href="/static/css/datepicker.min.css?v=1">
-    <link rel="stylesheet" href="/static/css/style.css?v=155">
+    <link rel="stylesheet" href="/static/css/style.css?v=156">
     {% block extra_css %}{% endblock %}
     <link href="/static/vendor/fonts/fonts.css" rel="stylesheet">
     <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
 </head>
-<body>
+<body class="{% block body_class %}{% endblock %}">
     <nav class="navbar navbar-expand-lg navbar-dark custom-navbar shadow-sm">
         <div class="container-fluid px-4">
             <a class="navbar-brand fw-bold" href="/">

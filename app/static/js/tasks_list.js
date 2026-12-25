@@ -1984,7 +1984,7 @@ function toggleGanttView() {
     if (ganttView) {
         if (tableView) tableView.style.display = 'none';
         if (selectionToolbar) selectionToolbar.style.display = 'none';
-        if (ganttViewEl) ganttViewEl.style.display = 'block';
+        if (ganttViewEl) ganttViewEl.style.display = 'flex';
         if (label) label.textContent = 'Список';
         if (icon) icon.className = 'bi bi-list-task me-1';
         if (btn) {
@@ -1993,7 +1993,7 @@ function toggleGanttView() {
         }
         renderGantt();
     } else {
-        if (tableView) tableView.style.display = 'block';
+        if (tableView) tableView.style.display = 'flex';
         if (selectionToolbar) selectionToolbar.style.display = 'flex';
         if (ganttViewEl) ganttViewEl.style.display = 'none';
         if (label) label.textContent = 'Гант';

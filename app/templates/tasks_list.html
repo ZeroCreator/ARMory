@@ -6,9 +6,12 @@
 {% block extra_css %}
 {% endblock %}
 
+{% block body_class %}tasks-list-page{% endblock %}
 {% block main_class %}container-fluid py-4{% endblock %}
 
 {% block content %}
+<div class="tasks-list-page-shell">
+<div class="tasks-list-page-fixed">
 <div class="mb-3 d-flex align-items-center gap-2">
     <a href="/" class="text-decoration-none"><i class="bi bi-arrow-left"></i> Все проекты</a>
     {% if project_id %}
@@ -442,6 +445,8 @@
 </div>
 
 <!-- Таблица -->
+</div>
+<div class="tasks-list-page-content">
 <div class="tasks-table-card" id="tasks-table-view">
     <div class="table-top-scroll" id="table-top-scroll" style="display:none;">
         <div class="table-top-scroll-inner" id="table-top-scroll-inner"></div>
@@ -514,6 +519,8 @@
             </table>
         </div>
     </div>
+</div>
+</div>
 </div>
 
 <!-- Модал сохранения списка задач -->

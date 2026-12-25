@@ -1,8 +1,11 @@
 {% extends "base_project.html" %}
 
+{% block body_class %}task-time-page{% endblock %}
 {% block main_class %}container-fluid py-4{% endblock %}
 
 {% block content %}
+<div class="task-time-page-shell">
+<div class="task-time-page-fixed">
 <div class="mt-4 mb-4 d-flex align-items-center gap-2 position-relative task-time-page-nav">
     <a href="{% if project_id %}/projects/{{ project_id }}/tasks{% else %}/tasks{% endif %}" class="btn btn-sm btn-outline-primary">
         <i class="bi bi-list-task"></i> ToDo-список
@@ -183,7 +186,9 @@
     </div>
 </div>
 
-<div class="table-responsive">
+</div>
+<div class="task-time-page-list">
+<div class="table-responsive" id="task-time-table-scroll">
     <table class="table table-sm table-hover table-bordered align-middle" id="task-time-table">
         <thead class="table-light">
             <tr>
@@ -211,6 +216,8 @@
     </table>
 </div>
 <nav id="task-time-pagination" class="projects-pagination task-time-pagination" aria-label="Пагинация учета времени задач"></nav>
+</div>
+</div>
 
 <div class="modal fade" id="task-time-edit-modal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
