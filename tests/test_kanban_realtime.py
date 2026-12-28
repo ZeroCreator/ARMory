@@ -715,8 +715,8 @@ def test_task_time_project_and_period_filters_are_applied_to_totals(browser):
             <select id="time-filter-list"><option value="">Все</option></select>
             <select id="time-filter-tags"><option value="">Все</option></select>
             <input id="time-filter-due-before" value="">
-            <input id="time-filter-period-from" value="2026-01-10">
-            <input id="time-filter-period-to" value="2026-01-10">
+            <input id="time-filter-period-from" value="2026-12-01">
+            <input id="time-filter-period-to" value="2026-12-28">
             <input id="time-filter-work-started-after" value="">
             <input id="time-filter-work-started-before" value="">
             <input id="time-filter-selected-only" type="checkbox">
@@ -728,28 +728,35 @@ def test_task_time_project_and_period_filters_are_applied_to_totals(browser):
         page.add_script_tag(path=str(STATIC_ROOT / "tag_filter.js"))
         page.add_script_tag(content="const IS_GLOBAL = true; const PROJECT_ID = null;")
         page.add_script_tag(path=str(STATIC_ROOT / "tasks_time.js"))
-        page.evaluate('''() => {
+        page.evaluate('''async () => {
             timeProjects = {1: 'Первый', 2: 'Второй'};
             timeStatuses = {
                 1: [{id: 1, name: 'Тестирование'}],
                 2: [{id: 1, name: 'Тестирование'}],
             };
             timeTasks = [
-                {id: 1, project_id: 1, title: 'Первая', status_id: 1, status: {name: 'Тестирование'}, estimated_minutes: 30, actual_seconds: 1800},
-                {id: 2, project_id: 2, title: 'Вторая', status_id: 1, status: {name: 'Тестирование'}, estimated_minutes: 60, actual_seconds: 3600},
+                {id: 1, project_id: 1, title: 'Первая', status_id: 1, status: {name: 'Тестирование'}, estimated_minutes: 30, work_seconds: 1800, testing_seconds: 1200, actual_seconds: 3000},
+                {id: 2, project_id: 2, title: 'Вторая', status_id: 1, status: {name: 'Тестирование'}, estimated_minutes: 60, work_seconds: 3600, testing_seconds: 1800, actual_seconds: 5400},
             ];
-            periodReportActive = true;
-            periodTimeMetrics = new Map([
-                [1, {work_seconds: 0, testing_seconds: 600, actual_seconds: 600, has_time: true}],
-                [2, {work_seconds: 0, testing_seconds: 2400, actual_seconds: 2400, has_time: true}],
-            ]);
+            window.fetch = async url => {
+                window.periodReportUrl = url;
+                return new Response(JSON.stringify([
+                    {id: 1, period_work_seconds: 300, period_testing_seconds: 300, period_actual_seconds: 600, period_has_time: true},
+                    {id: 2, period_work_seconds: 600, period_testing_seconds: 2400, period_actual_seconds: 3000, period_has_time: true},
+                ]), {status: 200, headers: {'content-type': 'application/json'}});
+            };
             document.getElementById('time-filter-project').value = '1';
-            applyTimeFilters();
+            await loadTaskTimeReport();
         }''')
+        assert page.evaluate('window.periodReportUrl') == '/api/tasks/time/report?date_from=2026-12-01&date_to=2026-12-28'
         assert page.locator('#task-time-table-body tr[data-task-id]').count() == 1
+        assert page.locator('#task-time-table-body tr[data-task-id="1"] td').nth(7).inner_text() == '5 мин'
+        assert page.locator('#task-time-table-body tr[data-task-id="1"] td').nth(8).inner_text() == '5 мин'
         assert page.locator('#task-time-table-body tr[data-task-id="1"] td').nth(9).inner_text() == '10 мин'
         assert page.locator('#task-time-table-body tr[data-task-id="1"] td').nth(10).inner_text() == '−20 мин'
         footer = page.locator('#task-time-table-foot tr td')
+        assert footer.nth(2).inner_text() == '5 мин'
+        assert footer.nth(3).inner_text() == '5 мин'
         assert footer.nth(4).inner_text() == '10 мин'
         assert footer.nth(5).inner_text() == '−20 мин'
     finally:

@@ -446,6 +446,143 @@ async def test_time_deviation_uses_filtered_period_in_xlsx(time_api):
 
 
 @pytest.mark.asyncio
+async def test_time_report_slices_task_sessions_to_requested_period(time_api):
+    client, sessions, _ = time_api
+    async with sessions() as db:
+        db.add_all([
+            TaskTimeSession(
+                task_id=1,
+                worker_id="<previous-month-worker>",
+                phase="work",
+                started_at=datetime(2026, 11, 15, 10, 0),
+                ended_at=datetime(2026, 11, 15, 10, 10),
+                completed=True,
+            ),
+            TaskTimeSession(
+                task_id=1,
+                worker_id="<current-month-worker>",
+                phase="work",
+                started_at=datetime(2026, 12, 10, 10, 0),
+                ended_at=datetime(2026, 12, 10, 10, 10),
+                completed=True,
+            ),
+            TaskTimeSession(
+                task_id=1,
+                worker_id="<current-month-testing-worker>",
+                phase="testing",
+                started_at=datetime(2026, 12, 11, 10, 0),
+                ended_at=datetime(2026, 12, 11, 10, 5),
+                completed=True,
+            ),
+        ])
+        await db.commit()
+
+    report = await client.get(
+        "/api/tasks/time/report",
+        params={"project_id": 1, "date_from": "2026-12-01", "date_to": "2026-12-28"},
+    )
+    assert report.status_code == 200
+    assert len(report.json()) == 1
+    task = report.json()[0]
+    assert task["period_work_seconds"] == 10 * 60
+    assert task["period_testing_seconds"] == 5 * 60
+    assert task["period_actual_seconds"] == 15 * 60
+
+
+@pytest.mark.asyncio
+async def test_time_report_applies_legacy_manual_time_baseline_inside_period(time_api):
+    client, sessions, _ = time_api
+    async with sessions() as db:
+        task = (await db.execute(select(Task).where(Task.id == 1))).scalar_one()
+        task.estimated_minutes = 600
+        task.manual_work_seconds = 10 * 60 * 60 + 15 * 60
+        task.manual_work_session_baseline = 242191
+        task.manual_actual_session_baseline = 243271
+        db.add_all([
+            TaskTimeSession(
+                task_id=1,
+                worker_id="<baseline-work-worker-one>",
+                phase="work",
+                started_at=datetime(2026, 12, 2, 14, 9),
+                ended_at=datetime(2026, 12, 2, 14, 9) + timedelta(seconds=1880),
+                completed=True,
+            ),
+            TaskTimeSession(
+                task_id=1,
+                worker_id="<baseline-testing-worker>",
+                phase="testing",
+                started_at=datetime(2026, 12, 2, 14, 40),
+                ended_at=datetime(2026, 12, 2, 14, 40) + timedelta(seconds=1080),
+                completed=True,
+            ),
+            TaskTimeSession(
+                task_id=1,
+                worker_id="<baseline-work-worker-two>",
+                phase="work",
+                started_at=datetime(2026, 12, 2, 15, 43),
+                ended_at=datetime(2026, 12, 2, 15, 43) + timedelta(seconds=35),
+                completed=True,
+            ),
+            TaskTimeSession(
+                task_id=1,
+                worker_id="<baseline-work-worker-three>",
+                phase="work",
+                started_at=datetime(2026, 12, 4, 13, 22),
+                ended_at=datetime(2026, 12, 4, 13, 22) + timedelta(seconds=240276),
+                completed=True,
+            ),
+            TaskTimeSession(
+                task_id=1,
+                worker_id="<period-work-worker>",
+                phase="work",
+                started_at=datetime(2026, 12, 10, 10, 0),
+                ended_at=datetime(2026, 12, 10, 10, 0) + timedelta(seconds=7975),
+                completed=True,
+            ),
+            TaskTimeSession(
+                task_id=1,
+                worker_id="<period-testing-worker>",
+                phase="testing",
+                started_at=datetime(2026, 12, 10, 13, 0),
+                ended_at=datetime(2026, 12, 10, 13, 0) + timedelta(seconds=1933),
+                completed=True,
+            ),
+        ])
+        await db.commit()
+
+    report = await client.get(
+        "/api/tasks/time/report",
+        params={"project_id": 1, "date_from": "2026-12-01", "date_to": "2026-12-28"},
+    )
+    assert report.status_code == 200
+    task = next(item for item in report.json() if item["id"] == 1)
+    assert task["work_seconds"] == 10 * 60 * 60 + 15 * 60 + 7975
+    assert task["period_work_seconds"] == 10 * 60 * 60 + 15 * 60 + 7975
+    assert task["period_testing_seconds"] == 3013
+    assert task["period_actual_seconds"] == 10 * 60 * 60 + 15 * 60 + 7975 + 3013
+
+    exported = await client.post(
+        "/api/tasks/time/export/xlsx",
+        json={"task_ids": [1], "project_id": 1, "date_from": "2026-12-01", "date_to": "2026-12-28"},
+    )
+    sheet = load_workbook(BytesIO(exported.content)).active
+    headers = [cell.value for cell in sheet[1]]
+    row = {header: sheet.cell(2, column + 1).value for column, header in enumerate(headers)}
+    assert row["В работе"] == "12 ч 27 мин"
+    assert row["Тестирование"] == "50 мин"
+    assert row["Факт"] == "13 ч 18 мин"
+    assert row["Отклонение"] == "+3 ч 18 мин"
+
+    after_baseline = await client.get(
+        "/api/tasks/time/report",
+        params={"project_id": 1, "date_from": "2026-12-08", "date_to": "2026-12-28"},
+    )
+    after_task = next(item for item in after_baseline.json() if item["id"] == 1)
+    assert after_task["period_work_seconds"] == 7975
+    assert after_task["period_testing_seconds"] == 1933
+
+
+@pytest.mark.asyncio
 async def test_kanban_filters_accept_multiple_values(time_api):
     client, sessions, _ = time_api
     async with sessions() as db:

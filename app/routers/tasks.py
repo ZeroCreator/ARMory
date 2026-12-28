@@ -345,6 +345,43 @@ def _seconds_in_task_time_period(
     return max(0, int((clipped_end - clipped_start).total_seconds()))
 
 
+def _manual_time_baseline_in_period(
+    sessions: list[TaskTimeSession],
+    baseline_seconds: int,
+    period_start: datetime | None,
+    period_end: datetime | None,
+    now: datetime,
+    phases: set[str],
+) -> bool:
+    if baseline_seconds <= 0:
+        return False
+
+    remaining = baseline_seconds
+    baseline_intervals: list[tuple[datetime, datetime]] = []
+    for session in sorted(sessions, key=lambda item: (item.started_at, item.id or 0)):
+        if session.phase not in phases:
+            continue
+        interval_start = _as_naive_utc(session.started_at)
+        interval_end = _as_naive_utc(session.ended_at or now)
+        duration = max(0, int((interval_end - interval_start).total_seconds()))
+        if duration == 0:
+            continue
+        included_seconds = min(duration, remaining)
+        baseline_intervals.append((interval_start, interval_start + timedelta(seconds=included_seconds)))
+        remaining -= included_seconds
+        if remaining == 0:
+            break
+
+    if remaining:
+        return False
+
+    return all(
+        (period_start is None or interval_start >= period_start)
+        and (period_end is None or interval_end <= period_end)
+        for interval_start, interval_end in baseline_intervals
+    )
+
+
 def _task_time_period_values(
     task: Task,
     period_start: datetime | None,
@@ -352,6 +389,7 @@ def _task_time_period_values(
     now: datetime,
 ) -> dict[str, int | bool]:
     values = {"work": 0, "testing": 0, "actual": 0}
+    adjustments = {"work": 0, "testing": 0, "actual": 0}
     period_has_time = False
 
     for session in task.time_sessions:
@@ -376,10 +414,50 @@ def _task_time_period_values(
             continue
         if period_end is not None and created_at >= period_end:
             continue
-        values[adjustment.phase] += adjustment.seconds_delta
+        adjustments[adjustment.phase] += adjustment.seconds_delta
         period_has_time = True
 
-    values["actual"] += values["work"] + values["testing"]
+    if task.manual_work_seconds is not None and _manual_time_baseline_in_period(
+        task.time_sessions,
+        task.manual_work_session_baseline,
+        period_start,
+        period_end,
+        now,
+        {"work"},
+    ):
+        adjustments["work"] += task.manual_work_seconds - task.manual_work_session_baseline
+        period_has_time = True
+    if task.manual_testing_seconds is not None and _manual_time_baseline_in_period(
+        task.time_sessions,
+        task.manual_testing_session_baseline,
+        period_start,
+        period_end,
+        now,
+        {"testing"},
+    ):
+        adjustments["testing"] += task.manual_testing_seconds - task.manual_testing_session_baseline
+        period_has_time = True
+
+    values["work"] += adjustments["work"]
+    values["testing"] += adjustments["testing"]
+    if task.manual_actual_seconds is not None:
+        if _manual_time_baseline_in_period(
+            task.time_sessions,
+            task.manual_actual_session_baseline,
+            period_start,
+            period_end,
+            now,
+            {"work", "testing"},
+        ):
+            adjustments["actual"] += task.manual_actual_seconds - task.manual_actual_session_baseline
+            period_has_time = True
+        values["actual"] = (
+            values["work"] - adjustments["work"]
+            + values["testing"] - adjustments["testing"]
+            + adjustments["actual"]
+        )
+    else:
+        values["actual"] = values["work"] + values["testing"] + adjustments["actual"]
     values["has_time"] = period_has_time
     return values
 
