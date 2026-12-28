@@ -7,8 +7,10 @@ function taskMatchesTagFilter(taskTags, filterValue) {
         .filter(Boolean);
     if (!terms.length) return true;
 
-    const tags = String(taskTags || '').toLocaleLowerCase('ru');
-    return terms.some(tag => tags.includes(tag));
+    const tags = new Set(String(taskTags || '').split(',')
+        .map(tag => tag.trim().toLocaleLowerCase('ru'))
+        .filter(Boolean));
+    return terms.some(tag => tags.has(tag));
 }
 
 function populateTagFilterOptions(target, values) {

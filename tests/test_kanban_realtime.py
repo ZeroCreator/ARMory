@@ -703,6 +703,55 @@ def test_time_task_selection_filter_hides_unselected_rows(browser):
         page.close()
 
 
+def test_time_tag_filter_matches_selected_tag_from_options(browser):
+    page = browser.new_page()
+    try:
+        page.set_content('''
+            <input id="time-filter-search" value="">
+            <select id="time-filter-project" data-multi-filter><option value="">Все</option></select>
+            <select id="time-filter-status" data-multi-filter><option value="">Все</option></select>
+            <select id="time-filter-priority" data-multi-filter><option value="">Все</option></select>
+            <select id="time-filter-assignee" data-multi-filter><option value="">Все</option></select>
+            <select id="time-filter-list" data-multi-filter><option value="">Все</option></select>
+            <select id="time-filter-tags" data-multi-filter onchange="applyTimeFilters()"><option value="Все теги">Все теги</option></select>
+            <input id="time-filter-due-before" value="">
+            <input id="time-filter-work-started-after" value="">
+            <input id="time-filter-work-started-before" value="">
+            <input id="time-filter-selected-only" type="checkbox">
+            <button id="task-time-export-xlsx"></button>
+            <div id="task-time-context-menu"></div>
+            <table>
+                <thead><tr><th><input id="time-task-select-all" type="checkbox" checked></th></tr></thead>
+                <tbody id="task-time-table-body"></tbody><tfoot id="task-time-table-foot"></tfoot>
+            </table>
+        ''')
+        page.add_script_tag(content="const IS_GLOBAL = false; const PROJECT_ID = 1;")
+        page.add_script_tag(path=str(STATIC_ROOT / "multi_filter.js"))
+        page.add_script_tag(path=str(STATIC_ROOT / "tag_filter.js"))
+        page.add_script_tag(path=str(STATIC_ROOT / "tasks_time.js"))
+        page.evaluate('''() => {
+            timeProjects = {1: 'Проект'};
+            timeFilterOptions = {tags: ['бот', 'работа', 'ботаник']};
+            timeTasks = [
+                {id: 1, project_id: 1, title: 'Тег бот', tags: 'бот', status: {name: 'В работе'}, estimated_minutes: 30},
+                {id: 2, project_id: 1, title: 'Тег работа', tags: 'работа', status: {name: 'В работе'}, estimated_minutes: 30},
+                {id: 3, project_id: 1, title: 'Тег ботаник', tags: 'ботаник', status: {name: 'В работе'}, estimated_minutes: 30},
+                {id: 4, project_id: 1, title: 'Два тега', tags: 'бот, работа', status: {name: 'В работе'}, estimated_minutes: 30},
+            ];
+            populateTimeFilters();
+        }''')
+
+        page.locator('#time-filter-tags-button').click()
+        page.locator('.multi-filter-option input[value="бот"]').check()
+
+        task_ids = page.locator('#task-time-table-body tr[data-task-id]').evaluate_all(
+            '(rows) => rows.map(row => Number(row.dataset.taskId))'
+        )
+        assert sorted(task_ids) == [1, 4]
+    finally:
+        page.close()
+
+
 def test_task_time_project_and_period_filters_are_applied_to_totals(browser):
     page = browser.new_page()
     try:
