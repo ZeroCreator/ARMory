@@ -42,7 +42,7 @@ async def time_api(monkeypatch):
         async with sessions() as db:
             yield db
 
-    monkeypatch.setattr(tasks, "get_settings", lambda: SimpleNamespace(mcp_api_key="<mcp-api-key>"))
+    monkeypatch.setattr(tasks, "get_settings", lambda: SimpleNamespace(mcp_api_key="<mcp-api-key>", timezone="UTC"))
     events = []
     monkeypatch.setattr(tasks, "broadcast", events.append)
     app = FastAPI()
@@ -404,6 +404,45 @@ async def test_time_deviation_uses_zero_for_missing_plan_and_skips_unstarted_pla
     assert sheet.cell(rows[3], deviation_column).value == "+2 мин"
     assert sheet.cell(rows[4], deviation_column).value == "—"
     assert sheet.cell(sheet.max_row, deviation_column).value == "−28 мин"
+
+
+@pytest.mark.asyncio
+async def test_time_deviation_uses_filtered_period_in_xlsx(time_api):
+    client, sessions, _ = time_api
+    async with sessions() as db:
+        db.add_all([
+            TaskTimeSession(
+                task_id=1,
+                worker_id="<period-worker>",
+                phase="work",
+                started_at=datetime(2026, 1, 9, 10, 0),
+                ended_at=datetime(2026, 1, 9, 10, 20),
+                completed=True,
+            ),
+            TaskTimeSession(
+                task_id=1,
+                worker_id="<period-worker>",
+                phase="testing",
+                started_at=datetime(2026, 1, 10, 10, 0),
+                ended_at=datetime(2026, 1, 10, 10, 10),
+                completed=True,
+            ),
+        ])
+        await db.commit()
+
+    exported = await client.post(
+        "/api/tasks/time/export/xlsx",
+        json={"task_ids": [1], "project_id": 1, "date_from": "2026-01-10", "date_to": "2026-01-10"},
+    )
+    assert exported.status_code == 200
+    sheet = load_workbook(BytesIO(exported.content)).active
+    headers = [cell.value for cell in sheet[1]]
+    actual_column = headers.index("Факт") + 1
+    deviation_column = headers.index("Отклонение") + 1
+    assert sheet.cell(2, actual_column).value == "10 мин"
+    assert sheet.cell(2, deviation_column).value == "−20 мин"
+    assert sheet.cell(3, actual_column).value == "10 мин"
+    assert sheet.cell(3, deviation_column).value == "−20 мин"
 
 
 @pytest.mark.asyncio

@@ -2740,7 +2740,7 @@ def _format_signed_task_effort(seconds: int) -> str:
     return f"{sign}{_format_task_effort(abs(seconds))}"
 
 
-def _get_task_time_deviation(task: Task) -> int | None:
+def _get_task_time_deviation(task: Task, actual_seconds: int | None = None) -> int | None:
     if (
         task.estimated_minutes is not None
         and task.status
@@ -2748,7 +2748,7 @@ def _get_task_time_deviation(task: Task) -> int | None:
     ):
         return None
     estimate_seconds = (task.estimated_minutes or 0) * 60
-    return task.actual_seconds - estimate_seconds
+    return (task.actual_seconds if actual_seconds is None else actual_seconds) - estimate_seconds
 
 
 @global_router.post("/tasks/time/export/xlsx")
@@ -2833,7 +2833,10 @@ async def export_task_time_xlsx(
         work_seconds = period_values["work"] if period_values else task.work_seconds
         testing_seconds = period_values["testing"] if period_values else task.testing_seconds
         actual_seconds = period_values["actual"] if period_values else task.actual_seconds
-        deviation = _get_task_time_deviation(task)
+        deviation = _get_task_time_deviation(
+            task,
+            actual_seconds if period_values is not None else None,
+        )
         row = [task.id]
         if include_project:
             row.append(task.project.name if task.project else "")

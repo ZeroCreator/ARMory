@@ -587,7 +587,7 @@ function getTaskTimeDeviation(task) {
     const statusName = String(task.status?.name || '').trim().toLocaleLowerCase('ru');
     if (task.estimated_minutes != null && statusName === 'к выполнению') return null;
     const estimate = (task.estimated_minutes || 0) * 60;
-    return (task.actual_seconds || 0) - estimate;
+    return getTaskTimeDisplayValue(task, 'actual') - estimate;
 }
 
 function getTaskTimeDisplayValue(task, field) {

@@ -268,6 +268,8 @@ def test_time_page_redirects_to_login_instead_of_rendering_auth_html(browser):
         page.set_content('''
             <button id="task-time-export-xlsx"></button>
             <div id="task-time-context-menu"></div>
+            <input id="time-filter-period-from" value="">
+            <input id="time-filter-period-to" value="">
             <table><tbody id="task-time-table-body">
                 <tr><td>Загрузка...</td></tr>
             </tbody><tfoot id="task-time-table-foot"></tfoot></table>
@@ -342,7 +344,7 @@ def test_time_page_reloads_protected_url_for_api_unauthorized_response(browser):
                 window.fetchCalls++;
                 return new Response(
                     JSON.stringify({detail: 'Authentication required'}),
-                    {status: 401, headers: {'content-type': 'application/json'}},
+                    {status: 401, headers: {'content-type': 'application/json', 'www-authenticate': 'Bearer'}},
                 );
             };
             await loadTaskTimeData();
@@ -432,6 +434,8 @@ def test_time_page_redirects_when_loaded_tasks_lose_authentication(browser):
         page.set_content('''
             <button id="task-time-export-xlsx"></button>
             <div id="task-time-context-menu"></div>
+            <input id="time-filter-period-from" value="">
+            <input id="time-filter-period-to" value="">
             <table><tbody id="task-time-table-body"></tbody><tfoot id="task-time-table-foot"></tfoot></table>
         ''')
         page.add_script_tag(content="const IS_GLOBAL = true; const PROJECT_ID = null;")
@@ -450,7 +454,7 @@ def test_time_page_redirects_when_loaded_tasks_lose_authentication(browser):
             navigateToTaskTimeLogin = url => window.loginRedirects.push(url);
             window.fetch = async () => new Response(
                 JSON.stringify({detail: 'Authentication required'}),
-                {status: 401, headers: {'content-type': 'application/json'}},
+                {status: 401, headers: {'content-type': 'application/json', 'www-authenticate': 'Bearer'}},
             );
         }''')
         page.evaluate('loadTaskTimeData(true)')
@@ -467,6 +471,8 @@ def test_time_page_coalesces_parallel_data_loads(browser):
         page.set_content('''
             <button id="task-time-export-xlsx"></button>
             <div id="task-time-context-menu"></div>
+            <input id="time-filter-period-from" value="">
+            <input id="time-filter-period-to" value="">
             <table><tbody id="task-time-table-body"></tbody><tfoot id="task-time-table-foot"></tfoot></table>
         ''')
         page.add_script_tag(content="const IS_GLOBAL = true; const PROJECT_ID = null;")
@@ -507,6 +513,8 @@ def test_time_page_refreshes_metadata_only_after_task_changes_or_sse_reconnect(b
         page.set_content('''
             <button id="task-time-export-xlsx"></button>
             <div id="task-time-context-menu"></div>
+            <input id="time-filter-period-from" value="">
+            <input id="time-filter-period-to" value="">
             <table><tbody id="task-time-table-body"></tbody><tfoot id="task-time-table-foot"></tfoot></table>
         ''')
         page.add_script_tag(content="const IS_GLOBAL = true; const PROJECT_ID = null;")
@@ -568,6 +576,8 @@ def test_time_page_keeps_loaded_tasks_when_refresh_fetch_fails(browser):
         page.set_content('''
             <button id="task-time-export-xlsx"></button>
             <div id="task-time-context-menu"></div>
+            <input id="time-filter-period-from" value="">
+            <input id="time-filter-period-to" value="">
             <table><tbody id="task-time-table-body"></tbody><tfoot id="task-time-table-foot"></tfoot></table>
         ''')
         page.add_script_tag(content="const IS_GLOBAL = true; const PROJECT_ID = null;")
@@ -602,6 +612,8 @@ def test_time_page_keeps_tasks_when_metadata_request_fails(browser):
         page.set_content('''
             <button id="task-time-export-xlsx"></button>
             <div id="task-time-context-menu"></div>
+            <input id="time-filter-period-from" value="">
+            <input id="time-filter-period-to" value="">
             <table><tbody id="task-time-table-body"></tbody><tfoot id="task-time-table-foot"></tfoot></table>
         ''')
         page.add_script_tag(content="const IS_GLOBAL = true; const PROJECT_ID = null;")
@@ -687,6 +699,59 @@ def test_time_task_selection_filter_hides_unselected_rows(browser):
         assert page.locator('#task-time-table-body tr[data-task-id="2"]').count() == 1
         page.locator('#time-filter-selected-only').uncheck()
         assert page.locator('#task-time-table-body tr[data-task-id]').count() == 2
+    finally:
+        page.close()
+
+
+def test_task_time_project_and_period_filters_are_applied_to_totals(browser):
+    page = browser.new_page()
+    try:
+        page.set_content('''
+            <input id="time-filter-search" value="">
+            <select id="time-filter-project"><option value="">Все</option><option value="1">Первый</option><option value="2">Второй</option></select>
+            <select id="time-filter-status"><option value="">Все</option></select>
+            <select id="time-filter-priority"><option value="">Все</option></select>
+            <select id="time-filter-assignee"><option value="">Все</option></select>
+            <select id="time-filter-list"><option value="">Все</option></select>
+            <select id="time-filter-tags"><option value="">Все</option></select>
+            <input id="time-filter-due-before" value="">
+            <input id="time-filter-period-from" value="2026-01-10">
+            <input id="time-filter-period-to" value="2026-01-10">
+            <input id="time-filter-work-started-after" value="">
+            <input id="time-filter-work-started-before" value="">
+            <input id="time-filter-selected-only" type="checkbox">
+            <button id="task-time-export-xlsx"></button>
+            <div id="task-time-context-menu"></div>
+            <table><tbody id="task-time-table-body"></tbody><tfoot id="task-time-table-foot"></tfoot></table>
+        ''')
+        page.add_script_tag(path=str(STATIC_ROOT / "multi_filter.js"))
+        page.add_script_tag(path=str(STATIC_ROOT / "tag_filter.js"))
+        page.add_script_tag(content="const IS_GLOBAL = true; const PROJECT_ID = null;")
+        page.add_script_tag(path=str(STATIC_ROOT / "tasks_time.js"))
+        page.evaluate('''() => {
+            timeProjects = {1: 'Первый', 2: 'Второй'};
+            timeStatuses = {
+                1: [{id: 1, name: 'Тестирование'}],
+                2: [{id: 1, name: 'Тестирование'}],
+            };
+            timeTasks = [
+                {id: 1, project_id: 1, title: 'Первая', status_id: 1, status: {name: 'Тестирование'}, estimated_minutes: 30, actual_seconds: 1800},
+                {id: 2, project_id: 2, title: 'Вторая', status_id: 1, status: {name: 'Тестирование'}, estimated_minutes: 60, actual_seconds: 3600},
+            ];
+            periodReportActive = true;
+            periodTimeMetrics = new Map([
+                [1, {work_seconds: 0, testing_seconds: 600, actual_seconds: 600, has_time: true}],
+                [2, {work_seconds: 0, testing_seconds: 2400, actual_seconds: 2400, has_time: true}],
+            ]);
+            document.getElementById('time-filter-project').value = '1';
+            applyTimeFilters();
+        }''')
+        assert page.locator('#task-time-table-body tr[data-task-id]').count() == 1
+        assert page.locator('#task-time-table-body tr[data-task-id="1"] td').nth(9).inner_text() == '10 мин'
+        assert page.locator('#task-time-table-body tr[data-task-id="1"] td').nth(10).inner_text() == '−20 мин'
+        footer = page.locator('#task-time-table-foot tr td')
+        assert footer.nth(4).inner_text() == '10 мин'
+        assert footer.nth(5).inner_text() == '−20 мин'
     finally:
         page.close()
 
