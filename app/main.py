@@ -29,6 +29,7 @@ from app.routers import (
     alexandrite,
     assignees,
     backup,
+    branding,
     calendar,
     collabora,
     comments,
@@ -217,12 +218,14 @@ app.mount(
 )
 templates = Jinja2Templates(directory="app/templates")
 templates.env.globals["enabled_extensions"] = enabled_extensions
+templates.env.globals["company_logo_url"] = branding.company_logo_url
 templates.env.globals["personal_notes_enabled"] = settings.personal_notes_enabled
 app.state.templates = templates
 app.state.settings = settings
 
 # Роутеры
 app.include_router(auth_router.router)
+app.include_router(branding.router)
 app.include_router(projects.router)
 app.include_router(documents.router)
 app.include_router(documents.section_router)
